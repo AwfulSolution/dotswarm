@@ -1,17 +1,17 @@
 # dotswarm
 
-Particle text and particle drawings for the web, on WebGL 2 and with a React component. Every dot is moved by one function you write.
+Particle text and drawings for websites. One line puts them on your page, and one function decides how every dot moves. Use a ready-made one, or write your own.
 
 ![The word dotswarm, made of dots. A mouse pointer stirs it, then the same dots turn into a ring, a code symbol, a double helix, a galaxy, and back into the word](https://raw.githubusercontent.com/BrogrammerSimpletons/dotswarm/main/docs/dotswarm.webp)
 
 - **[Try it in your browser](https://brogrammersimpletons.github.io/dotswarm/)** and change the function while it runs.
 - **[See it in real use on brogrammers.lol](https://brogrammers.lol/en/lab#open-source)**, the website of our team, brogrammers_. dotswarm was built for it.
 
-The picture is 6,000 dots and one function. Its code is in [`docs/picture.mjs`](https://github.com/BrogrammerSimpletons/dotswarm/blob/main/docs/picture.mjs).
+It is made for headings, logos, and anything else on a page that should catch the eye. Give it a word or a drawing, and it fills the shape with dots that make way for the mouse.
 
-You give it a word or a drawing. It fills the shape with dots and calls your function once per dot, every frame, on the graphics card. Your function returns an acceleration, and that is all you write.
+When you want something of your own, write the function. It runs on the graphics card, once per dot in every frame, and returns where to push that dot. That is enough for a small simulation: everything in the picture above is 6,000 dots and one function of about 40 lines. You can read it in [`docs/picture.mjs`](https://github.com/BrogrammerSimpletons/dotswarm/blob/main/docs/picture.mjs).
 
-- Up to millions of dots. JavaScript only sends the pointer and the time.
+- WebGL 2, up to millions of dots. JavaScript only sends the pointer and the time.
 - Forces are plain GLSL text, so they can be changed while they run. A typo gets you the line and the compiler's message, and the last good force keeps running.
 - 9 KB gzipped, no dependencies, types included. A React component comes with it.
 - Stops working when it is off screen or in a background tab, and shows a still picture to people who asked for less motion.
