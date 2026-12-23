@@ -34,6 +34,5 @@ button[aria-pressed="true"] { font-weight: 650; text-decoration: underline 3px v
   .editor > * { font-size: 16px; line-height: 25px; }
 }
 #word:focus-visible { outline: 0; border-bottom-width: 4px; }
-.links { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 14px 0 0; }
-.links code { font: 0.92em/1.75 var(--mono); }
+.links { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0 0 14px; }
 a { color: inherit; text-decoration: underline 2px var(--lime); text-underline-offset: 5px; }

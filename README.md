@@ -4,7 +4,7 @@ Particle text and particle drawings for the web, on WebGL 2 and with a React com
 
 ![1,500 dots form the word dotswarm, become a spiral galaxy of 20,000, then a planet with rings, then the number 1,000,000 made of a million dots, which blows away like smoke](https://raw.githubusercontent.com/BrogrammerSimpletons/dotswarm/main/docs/dotswarm.webp)
 
-**[Try it in your browser](https://brogrammersimpletons.github.io/dotswarm/)**, and change the function while it runs.
+**[Try it in your browser](https://brogrammersimpletons.github.io/dotswarm/)**, and change the function while it runs. You can also [see it on a real site](https://brogrammers.lol/en/lab#open-source), our own.
 
 The code under each scene is all it takes to start it. The forces and drawings are in [`docs/picture.mjs`](https://github.com/BrogrammerSimpletons/dotswarm/blob/main/docs/picture.mjs).
 
