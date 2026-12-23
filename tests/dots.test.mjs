@@ -57,6 +57,37 @@ test("text can have several lines", async () => {
   assert.ok(left > 0.02 && right > 0.02, `${left} ${right}`);
 });
 
+test("dots keep their side when the shape changes", async () => {
+  const [moved, grown] = await run(async () => {
+    const { homesOf, inOrder } = await import("../dist/shape.js");
+    const at = ({ data }, i) => [...new Float32Array(data, i * 16, 2)];
+    const wide = homesOf(box(0, 80, 400, 40), 400, 200, 500, 1);
+    const tall = homesOf(box(180, 0, 40, 200), 400, 200, 500, 1);
+    const more = homesOf(box(180, 0, 40, 200), 400, 200, 900, 1);
+    const sorted = (homes) => Array.from({ length: homes.count }, (_, i) => at(homes, i).join()).sort().join(" ");
+    const check = (next) => {
+      const homes = inOrder(wide, next);
+      let wrong = 0;
+      for (let i = 0; i < 500; i++) for (let j = 0; j < i; j++) if (at(wide, i)[0] < at(wide, j)[0] - 40 && at(homes, i)[0] > at(homes, j)[0] + 1) wrong++;
+      return { wrong, same: sorted(homes) === sorted(next) };
+    };
+    return [check(tall), check(more)];
+  });
+  assert.deepEqual(moved, { wrong: 0, same: true });
+  assert.deepEqual(grown, { wrong: 0, same: true });
+});
+
+test("new dots come out of the shape that is there", async () => {
+  const [inside, outside] = await run(async () => {
+    const dots = createDots(c, { shape: box(50, 50, 100, 100), count: 500 });
+    await wait(1500);
+    dots.set({ count: 50000, force: "vec2 force(vec2 pos, vec2 vel, vec2 home, vec2 pointer, float seed, float time) { return vec2(0); }" });
+    return [await look(50, 50, 100, 100), await look(200, 0, 200, 200)].map((part) => part.cover);
+  });
+  assert.ok(inside > 0.8, `${inside}`);
+  assert.ok(outside < 0.01, `${outside}`);
+});
+
 test("colours change gradually", async () => {
   const [soon, later] = await run(async () => {
     const dots = createDots(c, { shape: box(100, 50, 200, 100, "#f00"), count: 4000 });

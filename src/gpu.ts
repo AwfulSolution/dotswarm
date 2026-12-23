@@ -112,6 +112,8 @@ export function createGpu(canvas: HTMLCanvasElement) {
   let count = 0;
   let now = 0;
   let radius = 1;
+  let radiusBefore = 1;
+  let shown = 0;
   let tints = new Uint32Array(0);
 
   const drop = (old: Side[]) => {
@@ -178,26 +180,34 @@ export function createGpu(canvas: HTMLCanvasElement) {
       return null;
     },
     /** Gives every dot its home. Dots that are new start somewhere on the canvas, or at home when `still`. */
-    homes(next: Homes, width: number, height: number, still: boolean) {
+    /** New dots split off from those of `before`, or come from all over the canvas when there are none. */
+    homes(next: Homes, before: Homes | null, width: number, height: number, still: boolean) {
       // Dots that are already there go from the colour they have to the new one.
       const all = new Uint32Array(next.data);
       const colors = new Uint32Array(next.count);
+      const parents = before?.count ? new Uint32Array(before.data) : null;
       for (let i = 0; i < next.count; i++) {
         colors[i] = all[i * 4 + 2]!;
         if (i < tints.length) all[i * 4 + 3] = tints[i]!;
+        else if (parents) all[i * 4 + 3] = parents[(i % before!.count) * 4 + 2]!;
       }
       tints = colors;
       count = next.count;
       radius = next.radius;
+      radiusBefore = shown || radius;
       gl.bindBuffer(gl.ARRAY_BUFFER, homes);
       gl.bufferData(gl.ARRAY_BUFFER, next.data, gl.STATIC_DRAW);
       gl.bindBuffer(gl.ARRAY_BUFFER, null);
       const place = new Float32Array(next.data);
+      const origin = new Float32Array(before?.data ?? new ArrayBuffer(0));
       const first = still ? 0 : room;
       const fresh = new Float32Array(Math.max(0, count - first) * 4);
       for (let i = 0; i < fresh.length / 4; i++) {
-        fresh[i * 4] = still ? place[(first + i) * 4]! : Math.random() * width;
-        fresh[i * 4 + 1] = still ? place[(first + i) * 4 + 1]! : Math.random() * height;
+        const own = (first + i) * 4;
+        const parent = before?.count ? ((first + i) % before.count) * 4 : -1;
+        const near = () => (Math.random() - 0.5) * 2.4 * before!.radius;
+        fresh[i * 4] = still ? place[own]! : parent < 0 ? Math.random() * width : origin[parent]! + near();
+        fresh[i * 4 + 1] = still ? place[own + 1]! : parent < 0 ? Math.random() * height : origin[parent + 1]! + near();
       }
       if (count > room) grow(count, still ? fresh.slice(room * 4) : fresh);
       if (still && count) {
@@ -231,7 +241,7 @@ export function createGpu(canvas: HTMLCanvasElement) {
       gl.bindVertexArray(null);
       now = 1 - now;
     },
-    /** `fade` goes from 0, the colours before the last change, to 1, the new ones. */
+    /** `fade` goes from 0, the colours and the size before the last change, to 1, the new ones. */
     draw(width: number, height: number, ratio: number, fade: number) {
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clearColor(0, 0, 0, 0);
@@ -241,7 +251,8 @@ export function createGpu(canvas: HTMLCanvasElement) {
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.useProgram(drawing);
       gl.uniform2f(look.screen, width, height);
-      gl.uniform1f(look.radius, radius * ratio);
+      shown = radiusBefore + (radius - radiusBefore) * fade;
+      gl.uniform1f(look.radius, shown * ratio);
       gl.uniform1f(look.fade, fade);
       gl.bindVertexArray(sides[now]!.reads);
       gl.drawArrays(gl.POINTS, 0, count);

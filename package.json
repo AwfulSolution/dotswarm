@@ -1,6 +1,6 @@
 {
   "name": "dotswarm",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Text and drawings made of up to millions of dots, moved on the graphics card by one GLSL function you write. No dependencies.",
   "keywords": [
     "webgl2",

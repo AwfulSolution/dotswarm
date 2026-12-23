@@ -2,13 +2,15 @@
 
 Text and drawings made of dots, moved by one function you write.
 
-![Dots form the word dotswarm, make way for the pointer, and turn into a heart, a smiling face, two lines of text, and a bar chart](./docs/dotswarm.gif)
+![1,500 dots form the word dotswarm, become a spiral galaxy of 20,000, then a planet with rings, then the number 1,000,000 made of a million dots, which blows away like smoke](./docs/dotswarm.webp)
+
+The code under each scene is all it takes to start it. The forces and drawings are in [`docs/picture.mjs`](./docs/picture.mjs).
 
 You give it a word or a drawing. It fills the shape with dots and calls your function once per dot, every frame, on the graphics card. Your function returns an acceleration, and that is all you write.
 
 - Up to millions of dots. JavaScript only sends the pointer and the time.
 - Forces are plain GLSL text, so they can be changed while they run. A typo gets you the line and the compiler's message, and the last good force keeps running.
-- 8 KB gzipped, no dependencies, types included. A React component comes with it.
+- 9 KB gzipped, no dependencies, types included. A React component comes with it.
 - Stops working when it is off screen or in a background tab, and shows a still picture to people who asked for less motion.
 
 ## Install
@@ -90,7 +92,7 @@ They are declared for you. A number becomes a `float`, an array of 2, 3, or 4 nu
 
 ## Draw a shape
 
-A shape can also be a function that draws on a normal 2D canvas. Whatever it fills becomes dots, in the colour you drew it. When the shape changes, the dots fade to their new colours on the way.
+A shape can also be a function that draws on a normal 2D canvas. Whatever it fills becomes dots, in the colour you drew it. When the shape changes, dots on the left stay on the left and dots at the top stay at the top, so one shape turns into the next. Their colour and size change gradually on the way.
 
 ```js
 dots.set({

@@ -12,7 +12,7 @@ To use the library in another project, read [llms.txt](./llms.txt). This file is
 
 - `src/index.ts`: `createDots()`, the settings, the frame loop, the pointer, size, visibility, and a lost graphics card.
 - `src/gpu.ts`: all WebGL. The shaders, the two state buffers, transform feedback, and drawing.
-- `src/shape.ts`: from a text or drawing to a home for every dot. Pure 2D canvas, no WebGL.
+- `src/shape.ts`: from a text or drawing to a home for every dot. Pure 2D canvas, no WebGL. `inOrder()` decides which dot goes where when the shape changes.
 - `src/forces.ts`: the ready-made forces.
 - `src/defaults.ts`: the default settings, shared by `index.ts` and `react.ts`.
 - `src/react.ts`: the `<Dots>` component, exported as `dotswarm/react`. The only file that may import React.

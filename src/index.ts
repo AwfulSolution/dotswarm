@@ -1,7 +1,7 @@
 import { defaults, known } from "./defaults.js";
 import { forces } from "./forces.js";
 import { createGpu, declarationsOf, type Gpu, type Problem, type Uniforms } from "./gpu.js";
-import { homesOf, textShape, type Align, type Draw } from "./shape.js";
+import { homesOf, inOrder, textShape, type Align, type Draw, type Homes } from "./shape.js";
 
 export { forces };
 export type { Align, Draw, Problem, Uniforms };
@@ -79,6 +79,7 @@ export function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dot
   let time = 0;
   let turn = 0;
   let changed = -FADE;
+  let places: Homes | null = null;
   let lostAt = -Infinity;
   let since = 0;
   let frames = 0;
@@ -96,8 +97,10 @@ export function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dot
     if (typeof shape === "string") await document.fonts.load(`${weight} 40px ${font}`, shape).catch(() => {});
     if (gone || mine !== turn || !gpu || !width || !height) return;
     const count = Math.min(4_000_000, Math.max(1, Math.round(now.count) || 1));
-    const homes = homesOf(typeof shape === "string" ? textShape(shape, now) : shape, width, height, count, now.dotSize);
-    gpu.homes(homes ?? { data: new ArrayBuffer(0), count: 0, radius: 1 }, width, height, calm.matches);
+    const fresh = homesOf(typeof shape === "string" ? textShape(shape, now) : shape, width, height, count, now.dotSize);
+    const homes = fresh && places ? inOrder(places, fresh) : fresh;
+    gpu.homes(homes ?? { data: new ArrayBuffer(0), count: 0, radius: 1 }, places, width, height, calm.matches);
+    places = homes;
     changed = time;
     if (!request) gpu.draw(width, height, ratio, 1);
   };

@@ -58,7 +58,7 @@ export function homesOf(draw: Draw, width: number, height: number, count: number
       for (let y = step / 2; y < height; y += step) for (let x = step / 2; x < width; x += step) if (filled(Math.floor(y) * width + Math.floor(x))) spots.push(x, y);
       if (spots.length <= count * 2) break;
     }
-    // Shuffled, so that a new shape is made by dots from everywhere and not row by row.
+    // Shuffled, so that any part of the list covers the whole shape evenly.
     for (let i = spots.length / 2 - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [spots[i * 2], spots[j * 2]] = [spots[j * 2]!, spots[i * 2]!];
@@ -86,4 +86,30 @@ export function homesOf(draw: Draw, width: number, height: number, count: number
     tints[i * 4 + 2] = tints[i * 4 + 3] = colors[Math.floor(y) * width + Math.floor(x)]!;
   }
   return { data, count, radius: Math.max(0.35, step * 0.42) * dotSize };
+}
+
+/** With more dots than this, sorting them would hold up the page. */
+const ORDERED = 200_000;
+
+/** The first `n` dots, column by column from the left, and from top to bottom in each. Every column has the same number of dots. */
+const columns = (places: Float32Array, n: number): Uint32Array => {
+  const order = Uint32Array.from({ length: n }, (_, i) => i).sort((a, b) => places[a * 4]! - places[b * 4]!);
+  const size = Math.ceil(Math.sqrt(n));
+  for (let i = 0; i < n; i += size) order.subarray(i, i + size).sort((a, b) => places[a * 4 + 1]! - places[b * 4 + 1]!);
+  return order;
+};
+
+/**
+ * Hands out the homes of a new shape so that dots on the left stay on the left and dots at the top stay at the top.
+ * Without it they would all cross in the middle.
+ */
+export function inOrder(before: Homes, next: Homes): Homes {
+  const n = Math.min(before.count, next.count);
+  if (!n || n > ORDERED) return next;
+  const from = columns(new Float32Array(before.data), n);
+  const to = columns(new Float32Array(next.data), n);
+  const old = new Uint32Array(next.data);
+  const data = old.slice();
+  for (let i = 0; i < n; i++) data.set(old.subarray(to[i]! * 4, to[i]! * 4 + 4), from[i]! * 4);
+  return { ...next, data: data.buffer };
 }

@@ -94,7 +94,7 @@ Numbers that work: spring 20 to 80, drag 4 to 12 (higher settles faster, lower s
 
 ## Recipes
 
-Text is never wrapped; put `\n` where lines should break. It is scaled to fit the canvas, and each line gets its own direction (RTL is detected). When a shape changes, dots fade from their old colour to the new one in 0.6 seconds.
+Text is never wrapped; put `\n` where lines should break. It is scaled to fit the canvas, and each line gets its own direction (RTL is detected). When a shape changes, dots keep their relative position (left stays left, top stays top; up to 200,000 dots) and fade from their old colour to the new one in 0.6 seconds.
 
 React:
 
@@ -171,6 +171,10 @@ vec2 force(vec2 pos, vec2 vel, vec2 home, vec2 pointer, float seed, float time) 
 ```js
 addEventListener("scroll", () => dots.set({ uniforms: { strength: Math.min(1, scrollY / 600) } }), { passive: true });
 ```
+
+More forces to learn from (a spiral galaxy, smoke): https://github.com/BrogrammerSimpletons/dotswarm/blob/main/docs/picture.mjs
+
+When `count` grows, the new dots split off from the shape that is there.
 
 ## When something is wrong
 
