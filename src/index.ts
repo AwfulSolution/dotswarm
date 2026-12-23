@@ -1,13 +1,14 @@
+import { defaults, known } from "./defaults.js";
 import { forces } from "./forces.js";
 import { createGpu, declarationsOf, type Gpu, type Problem, type Uniforms } from "./gpu.js";
-import { homesOf, textShape, type Draw } from "./shape.js";
+import { homesOf, textShape, type Align, type Draw } from "./shape.js";
 
 export { forces };
-export type { Draw, Problem, Uniforms };
+export type { Align, Draw, Problem, Uniforms };
 
 /** What can be changed at any time with `dots.set()`. */
 export type DotsSettings = {
-  /** What the dots form: a line of text, or a function that draws on a 2D canvas. */
+  /** What the dots form: text, with \n between its lines, or a function that draws on a 2D canvas. */
   shape: string | Draw;
   /** How many dots, from 1 to 4,000,000. Default 9000. */
   count?: number;
@@ -23,11 +24,15 @@ export type DotsSettings = {
   font?: string;
   /** Font weight of a text shape. Default 700. */
   weight?: number | string;
+  /** How the lines of a text shape line up. The block as a whole stays in the middle. Default "center". */
+  align?: Align;
+  /** Distance between the lines of a text shape, relative to the font size. Default 1.15. */
+  lineHeight?: number;
 };
 
 export type DotsOptions = DotsSettings & {
-  /** Where the pointer is followed. Default the canvas; pass `window` when something lies on top of it, or null to use `point()`. */
-  pointerTarget?: HTMLElement | Window | null;
+  /** Where the pointer is followed. Default the canvas; pass `window` (or "window", which is safe on a server) when something lies on top of it, or null to use `point()`. */
+  pointerTarget?: HTMLElement | Window | "window" | null;
   /** Upper limit for the pixel ratio of the canvas. Default 2. */
   maxPixelRatio?: number;
   /** Called when a force doesn't compile, and when the browser takes the graphics card away for good. */
@@ -46,14 +51,16 @@ export type Dots = {
 };
 
 const AWAY = [-1e4, -1e4] as const;
-const defaults = { count: 9000, force: forces.push as string, uniforms: {} as Uniforms, dotSize: 1, color: "#101113", font: "sans-serif", weight: 700 as number | string };
+/** Seconds in which the dots take on new colours. */
+const FADE = 0.6;
 
 /**
  * Fills a canvas with dots that form a shape. The canvas needs a size from CSS.
  * Returns null where WebGL 2 is missing, so show something else then.
  */
 export function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dots | null {
-  const { pointerTarget = canvas, maxPixelRatio = 2, onProblem, ...first } = options;
+  const { pointerTarget: target = canvas, maxPixelRatio = 2, onProblem, ...first } = options;
+  const pointerTarget = target === "window" ? window : target;
   const now = { ...defaults, ...known(first) } as Required<DotsSettings>;
   let declarations = declarationsOf(now.uniforms);
   let gpu: Gpu | null = createGpu(canvas);
@@ -71,6 +78,7 @@ export function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dot
   let last = 0;
   let time = 0;
   let turn = 0;
+  let changed = -FADE;
   let lostAt = -Infinity;
   let since = 0;
   let frames = 0;
@@ -90,7 +98,8 @@ export function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dot
     const count = Math.min(4_000_000, Math.max(1, Math.round(now.count) || 1));
     const homes = homesOf(typeof shape === "string" ? textShape(shape, now) : shape, width, height, count, now.dotSize);
     gpu.homes(homes ?? { data: new ArrayBuffer(0), count: 0, radius: 1 }, width, height, calm.matches);
-    if (!request) gpu.draw(width, height, ratio);
+    changed = time;
+    if (!request) gpu.draw(width, height, ratio, 1);
   };
 
   const frame = (at: number) => {
@@ -100,7 +109,7 @@ export function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dot
     time += dt;
     const start = performance.now();
     gpu!.move(width, height, pointer, time, dt, now.uniforms);
-    gpu!.draw(width, height, ratio);
+    gpu!.draw(width, height, ratio, Math.min(1, (time - changed) / FADE));
     spent += performance.now() - start;
     frames++;
     if (!since) since = at;
@@ -200,7 +209,7 @@ export function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dot
         } else declarations = declared;
       }
       Object.assign(now, next);
-      if (["shape", "count", "dotSize", "color", "font", "weight"].some((key) => key in next)) void reshape();
+      if (["shape", "count", "dotSize", "color", "font", "weight", "align", "lineHeight"].some((key) => key in next)) void reshape();
       return problem;
     },
     point(x, y) {
@@ -213,7 +222,7 @@ export function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dot
       wake();
       sight.disconnect();
       size.disconnect();
-      for (const [target, name, run] of on) target.removeEventListener(name, run);
+      for (const [from, name, run] of on) from.removeEventListener(name, run);
       gpu?.free();
       gpu = null;
     },
@@ -224,12 +233,9 @@ export function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dot
     now.force = defaults.force;
     gpu.force(now.force, declarations);
   }
-  for (const [target, name, run] of on) target.addEventListener(name, run);
+  for (const [from, name, run] of on) from.addEventListener(name, run);
   fit();
   sight.observe(canvas);
   size.observe(canvas);
   return api;
 }
-
-/** Settings that are given but undefined count as not given. */
-const known = <T extends object>(settings: T): Partial<T> => Object.fromEntries(Object.entries(settings).filter(([, value]) => value !== undefined)) as Partial<T>;

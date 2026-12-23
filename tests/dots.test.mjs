@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, before, describe, test } from "node:test";
+import { build } from "esbuild";
 import { chromium } from "playwright";
 import { serve } from "../demo/serve.mjs";
 
@@ -37,6 +38,105 @@ test("can be imported where there is no browser", async () => {
 
 test("every ready-made force compiles", async () => {
   assert.deepEqual(await run(() => { const dots = createDots(c, { shape: "a" }); return Object.values(forces).map((force) => dots.set({ force })); }), [null, null, null, null]);
+});
+
+test("text can have several lines", async () => {
+  const [top, middle, bottom, left, right] = await run(async () => {
+    const dots = createDots(c, { shape: "H\n\nH", count: 4000 });
+    await wait(2500);
+    const rows = [await look(150, 0, 100, 66), await look(150, 80, 100, 40), await look(150, 134, 100, 66)];
+    dots.set({ shape: "HHHH\nI", align: "left" });
+    await wait(2500);
+    const start = await look(0, 110, 200, 90);
+    dots.set({ align: "right" });
+    await wait(2500);
+    return [...rows, start, await look(200, 110, 200, 90)].map((part) => part.cover);
+  });
+  assert.ok(top > 0.03 && bottom > 0.03, `${top} ${bottom}`);
+  assert.ok(middle < 0.01, `${middle}`);
+  assert.ok(left > 0.02 && right > 0.02, `${left} ${right}`);
+});
+
+test("colours change gradually", async () => {
+  const [soon, later] = await run(async () => {
+    const dots = createDots(c, { shape: box(100, 50, 200, 100, "#f00"), count: 4000 });
+    await wait(1500);
+    dots.set({ shape: box(100, 50, 200, 100, "#00f") });
+    const first = await look(100, 50, 200, 100);
+    await wait(1500);
+    return [first.color, (await look(100, 50, 200, 100)).color];
+  });
+  assert.ok(soon[0] > 60, `${soon}`);
+  assert.ok(later[0] < 5 && later[2] > 250, `${later}`);
+});
+
+/** A page with React and the component, bundled the way an app would do it. */
+const react = async (inside, before = () => {}) => {
+  const { outputFiles } = await build({ stdin: { contents: `export * from "react"; export { createRoot } from "react-dom/client"; export { flushSync } from "react-dom"; export { Dots } from "./dist/react.js";`, resolveDir: new URL("..", import.meta.url).pathname }, bundle: true, write: false, format: "iife", globalName: "R", logLevel: "error", define: { "process.env.NODE_ENV": '"development"' } });
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => { if (message.type() === "error" && !/favicon|404/.test(message.text())) errors.push(message.text()); });
+  await page.addInitScript(before);
+  await page.goto(`${url}/tests/page.html`);
+  await page.waitForFunction("window.ready");
+  await page.addScriptTag({ content: outputFiles[0].text });
+  const result = await page.evaluate(inside);
+  await page.close();
+  assert.deepEqual(errors, []);
+  return result;
+};
+
+test("the React component draws, follows its props, and cleans up", async () => {
+  const result = await react(async () => {
+    c.remove();
+    const host = document.body.appendChild(document.createElement("div"));
+    host.style.cssText = "width:400px;height:200px";
+    const root = R.createRoot(host);
+    const left = box(0, 0, 200, 200, "#f00"), right = box(200, 0, 200, 200, "#00f");
+    const made = [];
+    const show = (props) => R.flushSync(() => root.render(R.createElement(R.StrictMode, null, R.createElement(R.Dots, { count: 4000, uniforms: { wind: [0, 0] }, onReady: (dots) => made.push(dots), ...props }))));
+    show({ shape: left });
+    await wait(2500);
+    const canvas = host.querySelector("canvas");
+    const first = await look(0, 0, 200, 200, canvas);
+    const sets = [];
+    const last = made.at(-1), set = last.set;
+    last.set = (changes) => { sets.push(Object.keys(changes)); return set(changes); };
+    show({ shape: left });
+    show({ shape: right });
+    await wait(2500);
+    const second = await look(200, 0, 200, 200, canvas);
+    const problems = [];
+    show({ shape: right, force: "oops", onProblem: (problem) => problems.push(problem.line) });
+    show({ shape: "two\nlines" });
+    const label = canvas.getAttribute("aria-label");
+    const kept = host.querySelector("canvas") === canvas;
+    root.unmount();
+    return { first, second, sets: sets.slice(0, 1), problems, label, kept, left: host.childElementCount };
+  });
+  assert.ok(result.first.cover > 0.4 && result.first.color[0] > 250, JSON.stringify(result.first));
+  assert.ok(result.second.cover > 0.4 && result.second.color[2] > 250, JSON.stringify(result.second));
+  assert.deepEqual(result.sets, [["shape"]]);
+  assert.equal(result.problems.length, 1);
+  assert.equal(result.label, "two lines");
+  assert.equal(result.kept, true);
+  assert.equal(result.left, 0);
+});
+
+test("the React component shows the fallback without WebGL 2", async () => {
+  const text = await react(async () => {
+    const host = document.body.appendChild(document.createElement("div"));
+    R.createRoot(host).render(R.createElement(R.Dots, { shape: "hi", fallback: R.createElement("h1", null, "hi") }));
+    await wait(300);
+    return host.innerHTML;
+  }, () => { HTMLCanvasElement.prototype.getContext = () => null; });
+  assert.equal(text, "<h1>hi</h1>");
+});
+
+test("the React component renders on a server", async () => {
+  const [{ createElement }, { renderToString }, { Dots }] = await Promise.all([import("react"), import("react-dom/server"), import("../dist/react.js")]);
+  assert.match(renderToString(createElement(Dots, { shape: "a\nb", className: "big", pointerTarget: "window" })), /^<canvas role="img" aria-label="a b" class="big"/);
 });
 
 test("every force in the guides compiles", async () => {

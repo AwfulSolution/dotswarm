@@ -14,14 +14,16 @@ To use the library in another project, read [llms.txt](./llms.txt). This file is
 - `src/gpu.ts`: all WebGL. The shaders, the two state buffers, transform feedback, and drawing.
 - `src/shape.ts`: from a text or drawing to a home for every dot. Pure 2D canvas, no WebGL.
 - `src/forces.ts`: the ready-made forces.
+- `src/defaults.ts`: the default settings, shared by `index.ts` and `react.ts`.
+- `src/react.ts`: the `<Dots>` component, exported as `dotswarm/react`. The only file that may import React.
 
 ## How a frame works
 
-Each dot has a state (`x, y, vx, vy` as floats) and a home (`x, y` as floats, colour as four bytes). `move()` runs a vertex shader with the visitor's force over the state buffer and writes the result into a second one, and the two swap. `draw()` draws the newer one as points. Dots are never read back to JavaScript.
+Each dot has a state (`x, y, vx, vy` as floats) and a home (`x, y` as floats, then its colour and the colour before that, four bytes each). `move()` runs a vertex shader with the visitor's force over the state buffer and writes the result into a second one, and the two swap. `draw()` draws the newer one as points. Dots are never read back to JavaScript.
 
 ## Keep it this way
 
-- No runtime dependencies, and nothing at import time that needs a browser.
+- No runtime dependencies (React is an optional peer), and nothing at import time that needs a browser.
 - `createDots()` returns null when WebGL 2 is missing. It throws only for a wrong uniform.
 - A force that doesn't compile never replaces one that works, and its line number is counted in the user's code (`#line 1` in `gpu.ts`).
 - NaN and runaway dots go home. Shader changes must keep that check.

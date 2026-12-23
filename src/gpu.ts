@@ -47,10 +47,11 @@ const DRAW = `#version 300 es
 precision highp float;
 layout(location = 0) in vec4 state;
 layout(location = 2) in vec4 color;
-uniform vec2 screen; uniform float radius; out vec3 tint; out float size;
+layout(location = 3) in vec4 before;
+uniform vec2 screen; uniform float radius; uniform float fade; out vec3 tint; out float size;
 void main() {
   gl_Position = vec4(state.x / screen.x * 2.0 - 1.0, 1.0 - state.y / screen.y * 2.0, 0.0, 1.0);
-  size = ceil(radius * 2.0 + 2.0); gl_PointSize = size; tint = color.rgb;
+  size = ceil(radius * 2.0 + 2.0); gl_PointSize = size; tint = mix(before.rgb, color.rgb, fade);
 }`;
 const DISC = `#version 300 es
 precision highp float;
@@ -95,7 +96,7 @@ export function createGpu(canvas: HTMLCanvasElement) {
 
   const drawing = build(DRAW, DISC);
   if (typeof drawing === "string") return null;
-  const look = { screen: gl.getUniformLocation(drawing, "screen"), radius: gl.getUniformLocation(drawing, "radius") };
+  const look = { screen: gl.getUniformLocation(drawing, "screen"), radius: gl.getUniformLocation(drawing, "radius"), fade: gl.getUniformLocation(drawing, "fade") };
 
   let moving: WebGLProgram | null = null;
   const places = new Map<string, WebGLUniformLocation | null>();
@@ -111,6 +112,7 @@ export function createGpu(canvas: HTMLCanvasElement) {
   let count = 0;
   let now = 0;
   let radius = 1;
+  let tints = new Uint32Array(0);
 
   const drop = (old: Side[]) => {
     for (const side of old) {
@@ -136,6 +138,8 @@ export function createGpu(canvas: HTMLCanvasElement) {
       gl.vertexAttribPointer(1, 2, gl.FLOAT, false, HOME_BYTES, 0);
       gl.enableVertexAttribArray(2);
       gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, true, HOME_BYTES, 8);
+      gl.enableVertexAttribArray(3);
+      gl.vertexAttribPointer(3, 4, gl.UNSIGNED_BYTE, true, HOME_BYTES, 12);
       gl.bindVertexArray(null);
       const writes = gl.createTransformFeedback();
       gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, writes);
@@ -175,6 +179,14 @@ export function createGpu(canvas: HTMLCanvasElement) {
     },
     /** Gives every dot its home. Dots that are new start somewhere on the canvas, or at home when `still`. */
     homes(next: Homes, width: number, height: number, still: boolean) {
+      // Dots that are already there go from the colour they have to the new one.
+      const all = new Uint32Array(next.data);
+      const colors = new Uint32Array(next.count);
+      for (let i = 0; i < next.count; i++) {
+        colors[i] = all[i * 4 + 2]!;
+        if (i < tints.length) all[i * 4 + 3] = tints[i]!;
+      }
+      tints = colors;
       count = next.count;
       radius = next.radius;
       gl.bindBuffer(gl.ARRAY_BUFFER, homes);
@@ -184,8 +196,8 @@ export function createGpu(canvas: HTMLCanvasElement) {
       const first = still ? 0 : room;
       const fresh = new Float32Array(Math.max(0, count - first) * 4);
       for (let i = 0; i < fresh.length / 4; i++) {
-        fresh[i * 4] = still ? place[(first + i) * 3]! : Math.random() * width;
-        fresh[i * 4 + 1] = still ? place[(first + i) * 3 + 1]! : Math.random() * height;
+        fresh[i * 4] = still ? place[(first + i) * 4]! : Math.random() * width;
+        fresh[i * 4 + 1] = still ? place[(first + i) * 4 + 1]! : Math.random() * height;
       }
       if (count > room) grow(count, still ? fresh.slice(room * 4) : fresh);
       if (still && count) {
@@ -219,7 +231,8 @@ export function createGpu(canvas: HTMLCanvasElement) {
       gl.bindVertexArray(null);
       now = 1 - now;
     },
-    draw(width: number, height: number, ratio: number) {
+    /** `fade` goes from 0, the colours before the last change, to 1, the new ones. */
+    draw(width: number, height: number, ratio: number, fade: number) {
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
@@ -229,6 +242,7 @@ export function createGpu(canvas: HTMLCanvasElement) {
       gl.useProgram(drawing);
       gl.uniform2f(look.screen, width, height);
       gl.uniform1f(look.radius, radius * ratio);
+      gl.uniform1f(look.fade, fade);
       gl.bindVertexArray(sides[now]!.reads);
       gl.drawArrays(gl.POINTS, 0, count);
       gl.bindVertexArray(null);

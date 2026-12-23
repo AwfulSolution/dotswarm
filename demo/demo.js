@@ -35,7 +35,7 @@ const drawings = {
 };
 
 const font = getComputedStyle(document.documentElement).getPropertyValue("--mono");
-const dots = createDots($("stage"), { shape: $("word").value, font });
+const dots = createDots($("stage"), { shape: $("word").value, font, count: 3000 });
 
 if (!dots) {
   $("stage").hidden = true;
@@ -71,7 +71,7 @@ $("force").oninput = () => {
   timer = setTimeout(() => show(dots?.set({ force: $("force").value })), 200);
 };
 $("word").oninput = () => dots?.set({ shape: $("word").value });
-$("dots").value = Math.log(9000 / LEAST) / Math.log(MOST / LEAST);
+$("dots").value = Math.log(3000 / LEAST) / Math.log(MOST / LEAST);
 $("dots").oninput = () => {
   const count = Math.round((LEAST * (MOST / LEAST) ** $("dots").value) / 100) * 100;
   $("count").textContent = count.toLocaleString("en");

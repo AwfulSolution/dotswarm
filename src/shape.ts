@@ -1,25 +1,31 @@
 /** Draws the shape on a 2D canvas, in CSS pixels. Whatever is at least half opaque becomes dots, in the colour it has. */
 export type Draw = (context: CanvasRenderingContext2D, width: number, height: number) => void;
 
-export type TextStyle = { color: string; font: string; weight: number | string };
+export type Align = "left" | "center" | "right";
+export type TextStyle = { color: string; font: string; weight: number | string; align: Align; lineHeight: number };
 
-/** Bytes per dot in the buffer of homes: x and y as floats, then the colour as four bytes. */
-export const HOME_BYTES = 12;
+/** Bytes per dot in the buffer of homes: x and y as floats, then the colour and the colour before it, four bytes each. */
+export const HOME_BYTES = 16;
 
 const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
 
-/** One line of text, as large as fits, in the middle of the canvas. */
+/** Text, as large as fits, in the middle of the canvas. Every "\n" starts a new line; each line reads in its own direction. */
 export function textShape(text: string, style: TextStyle): Draw {
   return (c, width, height) => {
+    const lines = text.split(/\r?\n/);
     const font = (size: number) => `${style.weight} ${size}px ${style.font}`;
+    const widest = () => Math.max(1, ...lines.map((line) => c.measureText(line).width));
     c.font = font(100);
-    const size = Math.min(((width * 0.9) / Math.max(1, c.measureText(text).width)) * 100, height * 0.6);
+    const size = Math.min(((width * 0.9) / widest()) * 100, height * 0.6, (height * 0.9) / (lines.length * style.lineHeight));
     c.font = font(size);
-    c.direction = RTL.test(text) ? "rtl" : "ltr";
-    c.textAlign = "center";
+    c.textAlign = style.align;
     c.textBaseline = "middle";
     c.fillStyle = style.color;
-    c.fillText(text, width / 2, height / 2);
+    const x = width / 2 + { left: -0.5, center: 0, right: 0.5 }[style.align] * widest();
+    lines.forEach((line, i) => {
+      c.direction = RTL.test(line) ? "rtl" : "ltr";
+      c.fillText(line, x, height / 2 + (i - (lines.length - 1) / 2) * size * style.lineHeight);
+    });
   };
 }
 
@@ -75,9 +81,9 @@ export function homesOf(draw: Draw, width: number, height: number, count: number
       x = (spot % width) + Math.random() * 0.999;
       y = Math.floor(spot / width) + Math.random() * 0.999;
     }
-    places[i * 3] = x;
-    places[i * 3 + 1] = y;
-    tints[i * 3 + 2] = colors[Math.floor(y) * width + Math.floor(x)]!;
+    places[i * 4] = x;
+    places[i * 4 + 1] = y;
+    tints[i * 4 + 2] = tints[i * 4 + 3] = colors[Math.floor(y) * width + Math.floor(x)]!;
   }
   return { data, count, radius: Math.max(0.35, step * 0.42) * dotSize };
 }

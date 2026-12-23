@@ -2,13 +2,13 @@
 
 Text and drawings made of dots, moved by one function you write.
 
-![Dots form a word, make way for the pointer, and then form a heart](./docs/dotswarm.gif)
+![Dots form the word dotswarm, make way for the pointer, and turn into a heart, a smiling face, two lines of text, and a bar chart](./docs/dotswarm.gif)
 
 You give it a word or a drawing. It fills the shape with dots and calls your function once per dot, every frame, on the graphics card. Your function returns an acceleration, and that is all you write.
 
 - Up to millions of dots. JavaScript only sends the pointer and the time.
 - Forces are plain GLSL text, so they can be changed while they run. A typo gets you the line and the compiler's message, and the last good force keeps running.
-- 7.5 KB gzipped, no dependencies, types included.
+- 8 KB gzipped, no dependencies, types included. A React component comes with it.
 - Stops working when it is off screen or in a background tab, and shows a still picture to people who asked for less motion.
 
 ## Install
@@ -37,6 +37,16 @@ Everything can be changed later, and the dots fly to their new places:
 dots.set({ shape: "goodbye", count: 40_000 });
 dots.destroy(); // when you are done
 ```
+
+## Several lines
+
+Start a new line with `\n`. The text is made as large as fits.
+
+```js
+dots.set({ shape: "two\nlines", align: "left", lineHeight: 1.3 });
+```
+
+Each line reads in its own direction, so Persian, Arabic, and Hebrew can stand next to English.
 
 ## Write a force
 
@@ -80,7 +90,7 @@ They are declared for you. A number becomes a `float`, an array of 2, 3, or 4 nu
 
 ## Draw a shape
 
-A shape can also be a function that draws on a normal 2D canvas. Whatever it fills becomes dots, in the colour you drew it.
+A shape can also be a function that draws on a normal 2D canvas. Whatever it fills becomes dots, in the colour you drew it. When the shape changes, the dots fade to their new colours on the way.
 
 ```js
 dots.set({
@@ -98,13 +108,15 @@ dots.set({
 
 | Option | Default | |
 |---|---|---|
-| `shape` | required | a line of text, or a drawing function |
+| `shape` | required | text, or a drawing function |
 | `count` | `9000` | number of dots, up to 4,000,000 |
 | `force` | `forces.push` | GLSL code |
 | `uniforms` | `{}` | your own values for the force |
 | `dotSize` | `1` | relative to the size that just keeps the dots apart |
 | `color`, `font`, `weight` | `"#101113"`, `"sans-serif"`, `700` | for text shapes, as in CSS |
-| `pointerTarget` | the canvas | where the pointer is followed: an element, `window`, or `null` |
+| `align` | `"center"` | `"left"`, `"center"`, or `"right"`, for text with several lines |
+| `lineHeight` | `1.15` | distance between lines, relative to the font size |
+| `pointerTarget` | the canvas | where the pointer is followed: an element, `window` (or `"window"`), or `null` |
 | `maxPixelRatio` | `2` | lower it to save work on sharp screens |
 | `onProblem` | | called with `{ line, message }` when a force doesn't compile |
 
@@ -115,27 +127,26 @@ The last three are only for `createDots`. The rest also work with `dots.set()`, 
 ## React
 
 ```jsx
-function Dots({ text }) {
-  const canvas = useRef(null);
-  const dots = useRef(null);
-  useEffect(() => {
-    dots.current = createDots(canvas.current, { shape: "" });
-    return () => dots.current?.destroy();
-  }, []);
-  useEffect(() => {
-    dots.current?.set({ shape: text });
-  }, [text]);
-  return <canvas ref={canvas} role="img" aria-label={text} style={{ width: "100%", height: 320 }} />;
-}
+import { Dots } from "dotswarm/react";
+
+<div style={{ height: 320 }}>
+  <Dots shape={"hello\nworld"} count={4000} fallback={<h2>hello world</h2>} />
+</div>
 ```
 
-In Next.js, put it in a file that starts with `"use client"`.
+`<Dots>` takes every option below as a prop, and the dots move when a prop changes. It fills its parent, so give the parent a height, or pass `className` or `style`. It cleans up after itself, and text shapes get their `aria-label` on their own.
+
+- `fallback` is shown where WebGL 2 is missing.
+- `onReady={(dots) => …}` hands you the dots, for `point()` and `stats`.
+- Keep a drawing function outside your component or in `useCallback`. A new function counts as a new shape.
+
+It needs React 18 or newer, and works in Next.js as it is. Pass only text shapes from a server component; for functions, use it in a file that starts with `"use client"`.
 
 ## Good to know
 
 - A canvas says nothing to a screen reader. Give it `role="img"` and an `aria-label`.
 - If something lies on top of the canvas, pass `pointerTarget: window`.
-- A million dots take about 44 MB of graphics memory. Phones are happier with fewer.
+- A million dots take about 48 MB of graphics memory. Phones are happier with fewer.
 - A force is code that runs on your visitor's graphics card. Don't run one written by a stranger without asking.
 - It needs WebGL 2, which current versions of Chrome, Edge, Firefox, and Safari have. The tests run in Chromium.
 

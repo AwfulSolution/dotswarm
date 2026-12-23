@@ -4,6 +4,7 @@
 
 Install: `npm install github:BrogrammerSimpletons/dotswarm`
 Import: `import { createDots, forces } from "dotswarm";` (these two are the only runtime exports)
+React: `import { Dots } from "dotswarm/react";` (see Recipes)
 
 ## Smallest working example
 
@@ -24,7 +25,7 @@ Import: `import { createDots, forces } from "dotswarm";` (these two are the only
 function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dots | null;
 
 type DotsSettings = {                      // createDots() and dots.set()
-  shape: string | Draw;                    // required in createDots(). One line of text, or a drawing
+  shape: string | Draw;                    // required in createDots(). Text ("\n" starts a new line), or a drawing
   count?: number;                          // default 9000, 1 to 4_000_000
   force?: string;                          // default forces.push. GLSL source, see below
   uniforms?: Record<string, number | readonly number[]>; // default {}. number = float, arrays of 2/3/4 = vec2/vec3/vec4
@@ -32,9 +33,11 @@ type DotsSettings = {                      // createDots() and dots.set()
   color?: string;                          // default "#101113". Text shapes only
   font?: string;                           // default "sans-serif". CSS font-family, text shapes only
   weight?: number | string;                // default 700. Text shapes only
+  align?: "left" | "center" | "right";     // default "center". Text with several lines; the block stays in the middle
+  lineHeight?: number;                     // default 1.15, relative to the font size. Text shapes only
 };
 type DotsOptions = DotsSettings & {        // createDots() only
-  pointerTarget?: HTMLElement | Window | null; // default: the canvas
+  pointerTarget?: HTMLElement | Window | "window" | null; // default: the canvas
   maxPixelRatio?: number;                  // default 2
   onProblem?: (problem: Problem) => void;
 };
@@ -78,10 +81,10 @@ Numbers that work: spring 20 to 80, drag 4 to 12 (higher settles faster, lower s
 
 1. Give the canvas a width and height in CSS. Never set its `width` and `height` attributes; the library does that.
 2. Create once, then use `set()`. Don't call `createDots()` again for a new text.
-3. Call `destroy()` when the canvas goes away (React effect cleanup, Vue `onUnmounted`).
+3. Call `destroy()` when the canvas goes away (`<Dots>` does it for you; Vue `onUnmounted`).
 4. Always handle `null` from `createDots()`.
 5. Browser only: call it in an effect or a client component. Importing it on a server is safe.
-6. To change a value every frame or on scroll, use a uniform. Changing `force` compiles a shader; changing `shape`, `count`, `dotSize`, `color`, `font`, or `weight` works out every dot's place again.
+6. To change a value every frame or on scroll, use a uniform. Changing `force` compiles a shader; changing `shape`, `count`, `dotSize`, `color`, `font`, `weight`, `align`, or `lineHeight` works out every dot's place again.
 7. Don't use the canvas for a 2D context or another library as well.
 8. Give the canvas `role="img"` and an `aria-label`. If the text is a heading, keep a real heading in the page.
 9. If other elements cover the canvas, pass `pointerTarget: window`.
@@ -91,20 +94,28 @@ Numbers that work: spring 20 to 80, drag 4 to 12 (higher settles faster, lower s
 
 ## Recipes
 
-React (also with Strict Mode; in Next.js add "use client"):
+Text is never wrapped; put `\n` where lines should break. It is scaled to fit the canvas, and each line gets its own direction (RTL is detected). When a shape changes, dots fade from their old colour to the new one in 0.6 seconds.
+
+React:
 
 ```jsx
-function Dots({ text }) {
-  const canvas = useRef(null);
-  const dots = useRef(null);
-  useEffect(() => {
-    dots.current = createDots(canvas.current, { shape: "" });
-    return () => dots.current?.destroy();
-  }, []);
-  useEffect(() => { dots.current?.set({ shape: text }); }, [text]);
-  return <canvas ref={canvas} role="img" aria-label={text} style={{ width: "100%", height: 320 }} />;
+import { Dots } from "dotswarm/react";
+
+export function Hero() {
+  return (
+    <div style={{ height: 320 }}>
+      <Dots shape={"hello\nworld"} count={4000} color="#111" pointerTarget="window" fallback={<h1>hello world</h1>} />
+    </div>
+  );
 }
 ```
+
+`<Dots>` (React 18 or newer, also in Strict Mode):
+- Props: everything in `DotsOptions`, plus `fallback?: ReactNode` (shown without WebGL 2), `onReady?: (dots: Dots) => void` (for `point()` and `stats`; never call `destroy()` on it), and canvas attributes such as `className`, `style`, `id`, `aria-label`.
+- It is `width: 100%; height: 100%` by default, so the parent needs a height.
+- Changed props are passed to `set()`. An inline `uniforms` object is fine, it is compared by value. An inline drawing function is NOT: define it outside the component or with `useCallback`, or every render builds the shape again.
+- `role="img"` and, for text shapes, `aria-label` are set for you.
+- The file has "use client". A Next.js server component can render it with text shapes and plain values (use `pointerTarget="window"`, the string). Functions (a drawing, `onReady`, `onProblem`) need a client component.
 
 A drawing. Everything at least half opaque becomes dots in the colour it was drawn with:
 
