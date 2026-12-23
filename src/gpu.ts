@@ -192,9 +192,10 @@ export function createGpu(canvas: HTMLCanvasElement) {
         else if (parents) all[i * 4 + 3] = parents[(i % before!.count) * 4 + 2]!;
       }
       tints = colors;
-      count = next.count;
       radius = next.radius;
-      radiusBefore = shown || radius;
+      // When there are more dots they start smaller and together cover what the old ones did. A million large ones would be very slow.
+      radiusBefore = shown && count ? shown * Math.sqrt(Math.min(1, count / Math.max(1, next.count))) : radius;
+      count = next.count;
       gl.bindBuffer(gl.ARRAY_BUFFER, homes);
       gl.bufferData(gl.ARRAY_BUFFER, next.data, gl.STATIC_DRAW);
       gl.bindBuffer(gl.ARRAY_BUFFER, null);
