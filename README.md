@@ -2,11 +2,12 @@
 
 Particle text and particle drawings for the web, on WebGL 2 and with a React component. Every dot is moved by one function you write.
 
-![1,500 dots form the word dotswarm, become a spiral galaxy of 20,000, then a planet with rings, then the number 1,000,000 made of a million dots, which blows away like smoke](https://raw.githubusercontent.com/BrogrammerSimpletons/dotswarm/main/docs/dotswarm.webp)
+![The word dotswarm, made of dots. A mouse pointer stirs it, then the same dots turn into a ring, a code symbol, a double helix, a galaxy, and back into the word](https://raw.githubusercontent.com/BrogrammerSimpletons/dotswarm/main/docs/dotswarm.webp)
 
-**[Try it in your browser](https://brogrammersimpletons.github.io/dotswarm/)**, and change the function while it runs. You can also [see it on a real site](https://brogrammers.lol/en/lab#open-source), our own.
+- **[Try it in your browser](https://brogrammersimpletons.github.io/dotswarm/)** and change the function while it runs.
+- **[See it in real use on brogrammers.lol](https://brogrammers.lol/en/lab#open-source)**, the website of our team, brogrammers_. dotswarm was built for it.
 
-The code under each scene is all it takes to start it. The forces and drawings are in [`docs/picture.mjs`](https://github.com/BrogrammerSimpletons/dotswarm/blob/main/docs/picture.mjs).
+The picture is 6,000 dots and one function. Its code is in [`docs/picture.mjs`](https://github.com/BrogrammerSimpletons/dotswarm/blob/main/docs/picture.mjs).
 
 You give it a word or a drawing. It fills the shape with dots and calls your function once per dot, every frame, on the graphics card. Your function returns an acceleration, and that is all you write.
 
