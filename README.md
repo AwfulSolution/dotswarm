@@ -1,8 +1,8 @@
-# dotforce
+# dotswarm
 
 Text and drawings made of dots, moved by one function you write.
 
-![Dots form a word, make way for the pointer, and then form a heart](./docs/dotforce.gif)
+![Dots form a word, make way for the pointer, and then form a heart](./docs/dotswarm.gif)
 
 You give it a word or a drawing. It fills the shape with dots and calls your function once per dot, every frame, on the graphics card. Your function returns an acceleration, and that is all you write.
 
@@ -14,7 +14,7 @@ You give it a word or a drawing. It fills the shape with dots and calls your fun
 ## Install
 
 ```sh
-npm install github:BrogrammerSimpletons/dotforce
+npm install github:BrogrammerSimpletons/dotswarm
 ```
 
 ## Use
@@ -24,7 +24,7 @@ npm install github:BrogrammerSimpletons/dotforce
 ```
 
 ```js
-import { createDots } from "dotforce";
+import { createDots } from "dotswarm";
 
 const dots = createDots(document.getElementById("hello"), { shape: "hello" });
 ```
@@ -141,9 +141,9 @@ In Next.js, put it in a file that starts with `"use client"`.
 
 ## For AI assistants
 
-[`llms.txt`](./llms.txt) has the whole API, the rules, and ready recipes in one file. It also comes with the package, at `node_modules/dotforce/llms.txt`. Point your assistant to it:
+[`llms.txt`](./llms.txt) has the whole API, the rules, and ready recipes in one file. It also comes with the package, at `node_modules/dotswarm/llms.txt`. Point your assistant to it:
 
-> Read node_modules/dotforce/llms.txt, then add a heading made of dots to my page.
+> Read node_modules/dotswarm/llms.txt, then add a heading made of dots to my page.
 
 [`AGENTS.md`](./AGENTS.md) is for assistants that work on this repository.
 
@@ -158,8 +158,8 @@ npm test
 
 ## Where it comes from
 
-We built dotforce for the website of our team, [brogrammers_](https://brogrammers.lol), and then decided to open source it. It is written by [@AwfulSolution](https://github.com/AwfulSolution).
+We built dotswarm for the website of our team, [brogrammers_](https://brogrammers.lol), and then decided to open source it. It is written by [@AwfulSolution](https://github.com/AwfulSolution).
 
-Its home is [BrogrammerSimpletons/dotforce](https://github.com/BrogrammerSimpletons/dotforce). Please open issues and pull requests there.
+Its home is [BrogrammerSimpletons/dotswarm](https://github.com/BrogrammerSimpletons/dotswarm). Please open issues and pull requests there.
 
 MIT licence.

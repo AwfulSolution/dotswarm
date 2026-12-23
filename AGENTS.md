@@ -1,4 +1,4 @@
-# Working on dotforce
+# Working on dotswarm
 
 To use the library in another project, read [llms.txt](./llms.txt). This file is for changing the library itself.
 

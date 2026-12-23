@@ -1,16 +1,16 @@
-# dotforce
+# dotswarm
 
 > Browser library (ESM, TypeScript types, no dependencies). It fills text or a drawing with dots on a `<canvas>` and moves them with one GLSL function that runs on the graphics card (WebGL 2 transform feedback). This file is the complete reference; nothing else is needed to use the library.
 
-Install: `npm install github:BrogrammerSimpletons/dotforce`
-Import: `import { createDots, forces } from "dotforce";` (these two are the only runtime exports)
+Install: `npm install github:BrogrammerSimpletons/dotswarm`
+Import: `import { createDots, forces } from "dotswarm";` (these two are the only runtime exports)
 
 ## Smallest working example
 
 ```html
 <canvas id="dots" role="img" aria-label="hello" style="width:100%;height:320px"></canvas>
 <script type="module">
-  import { createDots } from "dotforce";
+  import { createDots } from "dotswarm";
   const dots = createDots(document.getElementById("dots"), { shape: "hello" });
   if (!dots) { /* WebGL 2 is missing: show the text in another way */ }
 </script>

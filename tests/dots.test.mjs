@@ -29,7 +29,7 @@ const run = async (inside, options = {}) => {
   return result;
 };
 
-describe("dotforce", { concurrency: 3 }, () => {
+describe("dotswarm", { concurrency: 3 }, () => {
 test("can be imported where there is no browser", async () => {
   const lib = await import("../dist/index.js");
   assert.deepEqual(Object.keys(lib).sort(), ["createDots", "forces"]);

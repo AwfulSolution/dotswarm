@@ -11,8 +11,8 @@ const typeOf = (value: number | readonly number[]) => (typeof value === "number"
 export const declarationsOf = (uniforms: Uniforms) =>
   Object.entries(uniforms)
     .map(([name, value]) => {
-      if (!/^[a-z]\w*$/i.test(name) || /^df_|__/.test(name)) throw new TypeError(`dotforce: "${name}" can't be the name of a uniform`);
-      if (typeof value !== "number" && (value.length < 2 || value.length > 4)) throw new TypeError(`dotforce: uniform "${name}" needs a number or an array of 2, 3 or 4 numbers`);
+      if (!/^[a-z]\w*$/i.test(name) || /^df_|__/.test(name)) throw new TypeError(`dotswarm: "${name}" can't be the name of a uniform`);
+      if (typeof value !== "number" && (value.length < 2 || value.length > 4)) throw new TypeError(`dotswarm: uniform "${name}" needs a number or an array of 2, 3 or 4 numbers`);
       return `uniform ${typeOf(value)} ${name};`;
     })
     .join("\n");

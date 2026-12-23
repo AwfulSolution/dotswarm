@@ -1,5 +1,5 @@
 {
-  "name": "dotforce",
+  "name": "dotswarm",
   "version": "0.1.0",
   "description": "Text and drawings made of up to millions of dots, moved on the graphics card by one GLSL function you write. No dependencies.",
   "keywords": [
@@ -14,11 +14,11 @@
   ],
   "license": "MIT",
   "author": "AwfulSolution (https://github.com/AwfulSolution)",
-  "homepage": "https://github.com/BrogrammerSimpletons/dotforce#readme",
-  "bugs": "https://github.com/BrogrammerSimpletons/dotforce/issues",
+  "homepage": "https://github.com/BrogrammerSimpletons/dotswarm#readme",
+  "bugs": "https://github.com/BrogrammerSimpletons/dotswarm/issues",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/BrogrammerSimpletons/dotforce.git"
+    "url": "git+https://github.com/BrogrammerSimpletons/dotswarm.git"
   },
   "type": "module",
   "sideEffects": false,
