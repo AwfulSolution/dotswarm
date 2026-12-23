@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dotforce demo</title>
+<link rel="stylesheet" href="./demo.css">
+</head>
+<body>
+<main>
+  <section class="stage">
+    <canvas id="stage" role="img" aria-label="Dots that form the text you write"></canvas>
+    <p id="none" hidden>This browser can't run WebGL 2, so there are no dots here. Try a current version of Chrome, Firefox, or Safari.</p>
+    <div class="controls">
+      <label>Write something <input id="word" dir="auto" value="dotforce" maxlength="24" spellcheck="false" autocomplete="off"></label>
+      <label><span>Dots <b id="count">9,000</b></span> <input id="dots" type="range" min="0" max="1" step="0.005"></label>
+      <p><b id="fps">0</b> frames per second, <b id="ms">0</b> ms of JavaScript in each</p>
+    </div>
+  </section>
+  <section class="code">
+    <h1>One function moves every dot. Change it.</h1>
+    <div id="forces" class="choices" role="group" aria-label="Forces to start from"></div>
+    <div class="editor">
+      <pre id="lines" aria-hidden="true"></pre>
+      <textarea id="force" aria-label="GLSL code of the force" wrap="off" spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
+    </div>
+    <p id="result" role="status"></p>
+    <div id="shapes" class="choices" role="group" aria-label="Drawings"><span>Or a drawing:</span></div>
+  </section>
+</main>
+<script type="module" src="./demo.js"></script>
+</body>
+</html>

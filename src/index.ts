@@ -1,0 +1,235 @@
+import { forces } from "./forces.js";
+import { createGpu, declarationsOf, type Gpu, type Problem, type Uniforms } from "./gpu.js";
+import { homesOf, textShape, type Draw } from "./shape.js";
+
+export { forces };
+export type { Draw, Problem, Uniforms };
+
+/** What can be changed at any time with `dots.set()`. */
+export type DotsSettings = {
+  /** What the dots form: a line of text, or a function that draws on a 2D canvas. */
+  shape: string | Draw;
+  /** How many dots, from 1 to 4,000,000. Default 9000. */
+  count?: number;
+  /** GLSL code of `vec2 force(vec2 pos, vec2 vel, vec2 home, vec2 pointer, float seed, float time)`. Default `forces.push`. */
+  force?: string;
+  /** Your own values for the force, declared there for you. `set()` adds to those that are already there. */
+  uniforms?: Uniforms;
+  /** Size of the dots, relative to the size that just keeps them apart. Default 1. */
+  dotSize?: number;
+  /** Colour of a text shape, as in CSS. Default "#101113". A drawing brings its own colours. */
+  color?: string;
+  /** Font family of a text shape, as in CSS. Default "sans-serif". */
+  font?: string;
+  /** Font weight of a text shape. Default 700. */
+  weight?: number | string;
+};
+
+export type DotsOptions = DotsSettings & {
+  /** Where the pointer is followed. Default the canvas; pass `window` when something lies on top of it, or null to use `point()`. */
+  pointerTarget?: HTMLElement | Window | null;
+  /** Upper limit for the pixel ratio of the canvas. Default 2. */
+  maxPixelRatio?: number;
+  /** Called when a force doesn't compile, and when the browser takes the graphics card away for good. */
+  onProblem?: (problem: Problem) => void;
+};
+
+export type Dots = {
+  /** Changes some settings and keeps the rest. Returns what is wrong with a new force, or null. A bad force is not used; the last good one keeps running. */
+  set(settings: Partial<DotsSettings>): Problem | null;
+  /** Puts the pointer somewhere, in CSS pixels from the canvas's top left. Without arguments it is gone. */
+  point(x?: number, y?: number): void;
+  /** Frames per second and milliseconds of JavaScript per frame over the last half second. Zeros while nothing moves. */
+  readonly stats: { readonly fps: number; readonly ms: number };
+  /** Stops everything and frees the memory. The canvas can be used again. */
+  destroy(): void;
+};
+
+const AWAY = [-1e4, -1e4] as const;
+const defaults = { count: 9000, force: forces.push as string, uniforms: {} as Uniforms, dotSize: 1, color: "#101113", font: "sans-serif", weight: 700 as number | string };
+
+/**
+ * Fills a canvas with dots that form a shape. The canvas needs a size from CSS.
+ * Returns null where WebGL 2 is missing, so show something else then.
+ */
+export function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dots | null {
+  const { pointerTarget = canvas, maxPixelRatio = 2, onProblem, ...first } = options;
+  const now = { ...defaults, ...known(first) } as Required<DotsSettings>;
+  let declarations = declarationsOf(now.uniforms);
+  let gpu: Gpu | null = createGpu(canvas);
+  if (!gpu) return null;
+
+  const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const stats = { fps: 0, ms: 0 };
+  let pointer: readonly [number, number] = AWAY;
+  let width = 0;
+  let height = 0;
+  let ratio = 1;
+  let seen = true;
+  let gone = false;
+  let request = 0;
+  let last = 0;
+  let time = 0;
+  let turn = 0;
+  let lostAt = -Infinity;
+  let since = 0;
+  let frames = 0;
+  let spent = 0;
+
+  const compile = (force: string, declared: string) => {
+    const problem = gpu ? gpu.force(force, declared) : null;
+    if (problem) onProblem?.(problem);
+    return problem;
+  };
+
+  const reshape = async () => {
+    const mine = ++turn;
+    const { shape, font, weight } = now;
+    if (typeof shape === "string") await document.fonts.load(`${weight} 40px ${font}`, shape).catch(() => {});
+    if (gone || mine !== turn || !gpu || !width || !height) return;
+    const count = Math.min(4_000_000, Math.max(1, Math.round(now.count) || 1));
+    const homes = homesOf(typeof shape === "string" ? textShape(shape, now) : shape, width, height, count, now.dotSize);
+    gpu.homes(homes ?? { data: new ArrayBuffer(0), count: 0, radius: 1 }, width, height, calm.matches);
+    if (!request) gpu.draw(width, height, ratio);
+  };
+
+  const frame = (at: number) => {
+    request = requestAnimationFrame(frame);
+    const dt = Math.min(1 / 30, last ? (at - last) / 1000 : 1 / 60);
+    last = at;
+    time += dt;
+    const start = performance.now();
+    gpu!.move(width, height, pointer, time, dt, now.uniforms);
+    gpu!.draw(width, height, ratio);
+    spent += performance.now() - start;
+    frames++;
+    if (!since) since = at;
+    else if (at - since >= 500) {
+      stats.fps = (frames * 1000) / (at - since);
+      stats.ms = spent / frames;
+      since = at;
+      frames = spent = 0;
+    }
+  };
+
+  /** Nothing is worked out while the canvas is off the screen, the tab is in the background or motion is unwanted. */
+  const wake = () => {
+    cancelAnimationFrame(request);
+    request = last = since = frames = spent = stats.fps = stats.ms = 0;
+    if (!gone && gpu && seen && !document.hidden && !calm.matches) request = requestAnimationFrame(frame);
+  };
+
+  const fit = () => {
+    const [w, h] = [canvas.clientWidth, canvas.clientHeight];
+    const r = Math.min(maxPixelRatio, window.devicePixelRatio || 1);
+    if (w === width && h === height && r === ratio) return;
+    [width, height, ratio] = [w, h, r];
+    canvas.width = Math.round(w * r);
+    canvas.height = Math.round(h * r);
+    // Without a size from CSS a canvas takes its size from its pixels, and would grow with every pass.
+    if (canvas.clientWidth !== w) canvas.style.width = `${w}px`;
+    if (canvas.clientHeight !== h) canvas.style.height = `${h}px`;
+    void reshape();
+  };
+
+  const follow = (event: Event) => {
+    const { clientX, clientY } = event as PointerEvent;
+    const box = canvas.getBoundingClientRect();
+    pointer = [((clientX - box.left) / box.width) * width, ((clientY - box.top) / box.height) * height];
+  };
+  const leave = () => {
+    pointer = AWAY;
+  };
+  // A finger that lifts leaves too: it has no place on the screen any more.
+  const lift = (event: Event) => {
+    if ((event as PointerEvent).pointerType !== "mouse") leave();
+  };
+  const settle = () => {
+    wake();
+    void reshape();
+  };
+
+  const lose = (event: Event) => {
+    event.preventDefault();
+    gpu = null;
+    wake();
+    // A force that is too heavy can cost us the graphics card again and again. The second time in a row is the last.
+    if (performance.now() - lostAt < 10_000) {
+      api.destroy();
+      onProblem?.({ line: 0, message: "The browser took the graphics card away twice in a row. The force may be too heavy." });
+    }
+    lostAt = performance.now();
+  };
+  const regain = () => {
+    gpu = createGpu(canvas);
+    if (!gpu) return;
+    compile(now.force, declarations);
+    settle();
+  };
+
+  const sight = new IntersectionObserver((entries) => {
+    seen = entries[entries.length - 1]!.isIntersecting;
+    wake();
+  });
+  const size = new ResizeObserver(fit);
+  const on: [EventTarget, string, (event: Event) => void][] = [
+    [canvas, "webglcontextlost", lose],
+    [canvas, "webglcontextrestored", regain],
+    [document, "visibilitychange", wake],
+    [calm, "change", settle],
+  ];
+  if (pointerTarget) {
+    on.push([pointerTarget, "pointermove", follow], [pointerTarget, "pointerdown", follow], [pointerTarget, "pointerup", lift], [pointerTarget, "pointercancel", leave]);
+    // The window itself has no "leave"; the document's root does.
+    on.push([pointerTarget === window ? document.documentElement : pointerTarget, "pointerleave", leave]);
+  }
+
+  const api: Dots = {
+    set(settings) {
+      if (gone) return null;
+      const next = known(settings);
+      if (next.uniforms) next.uniforms = { ...now.uniforms, ...next.uniforms };
+      const declared = next.uniforms ? declarationsOf(next.uniforms) : declarations;
+      let problem: Problem | null = null;
+      if ((next.force !== undefined && next.force !== now.force) || declared !== declarations) {
+        problem = compile(next.force ?? now.force, declared);
+        // The old force was compiled with the old uniforms, so the two stay together.
+        if (problem) {
+          delete next.force;
+          delete next.uniforms;
+        } else declarations = declared;
+      }
+      Object.assign(now, next);
+      if (["shape", "count", "dotSize", "color", "font", "weight"].some((key) => key in next)) void reshape();
+      return problem;
+    },
+    point(x, y) {
+      pointer = x === undefined || y === undefined ? AWAY : [x, y];
+    },
+    stats,
+    destroy() {
+      if (gone) return;
+      gone = true;
+      wake();
+      sight.disconnect();
+      size.disconnect();
+      for (const [target, name, run] of on) target.removeEventListener(name, run);
+      gpu?.free();
+      gpu = null;
+    },
+  };
+
+  // If the first force is broken, the default one runs instead.
+  if (compile(now.force, declarations)) {
+    now.force = defaults.force;
+    gpu.force(now.force, declarations);
+  }
+  for (const [target, name, run] of on) target.addEventListener(name, run);
+  fit();
+  sight.observe(canvas);
+  size.observe(canvas);
+  return api;
+}
+
+/** Settings that are given but undefined count as not given. */
+const known = <T extends object>(settings: T): Partial<T> => Object.fromEntries(Object.entries(settings).filter(([, value]) => value !== undefined)) as Partial<T>;

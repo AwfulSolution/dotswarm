@@ -1,0 +1,250 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { after, before, describe, test } from "node:test";
+import { chromium } from "playwright";
+import { serve } from "../demo/serve.mjs";
+
+let browser, server, url;
+before(async () => {
+  server = await serve(0);
+  url = `http://localhost:${server.address().port}`;
+  browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+});
+after(async () => {
+  await browser?.close();
+  server?.close();
+});
+
+/** Runs `inside` in a fresh page and fails on any error the page logs. */
+const run = async (inside, options = {}) => {
+  const page = await browser.newPage(options);
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => { if (["error", "warning"].includes(message.type()) && !/favicon|404|GPU stall|CONTEXT_LOST/.test(message.text())) errors.push(message.text()); });
+  await page.goto(`${url}/tests/page.html`);
+  await page.waitForFunction("window.ready");
+  const result = await page.evaluate(inside);
+  await page.close();
+  assert.deepEqual(errors, []);
+  return result;
+};
+
+describe("dotforce", { concurrency: 3 }, () => {
+test("can be imported where there is no browser", async () => {
+  const lib = await import("../dist/index.js");
+  assert.deepEqual(Object.keys(lib).sort(), ["createDots", "forces"]);
+});
+
+test("every ready-made force compiles", async () => {
+  assert.deepEqual(await run(() => { const dots = createDots(c, { shape: "a" }); return Object.values(forces).map((force) => dots.set({ force })); }), [null, null, null, null]);
+});
+
+test("every force in the guides compiles", async () => {
+  for (const file of ["README.md", "llms.txt"]) {
+    const text = await readFile(new URL(`../${file}`, import.meta.url), "utf8");
+    const code = [...text.matchAll(/```glsl\n([\s\S]*?)```/g)].map((match) => match[1]);
+    assert.ok(code.length, file);
+    const page = await browser.newPage();
+    await page.goto(`${url}/tests/page.html`);
+    await page.waitForFunction("window.ready");
+    const problems = await page.evaluate((code) => { const dots = createDots(c, { shape: "a", uniforms: { strength: 1, wind: [0, 0] } }); return code.map((force) => dots.set({ force })); }, code);
+    assert.deepEqual(problems, code.map(() => null), file);
+    await page.close();
+  }
+});
+
+test("dots gather in the drawing and take its colours", async () => {
+  const [left, right, empty] = await run(async () => {
+    createDots(c, { shape: (context) => { box(20, 40, 120, 120, "#f00")(context); box(260, 40, 120, 120, "#00f")(context); }, count: 4000 });
+    await wait(2500);
+    return [await look(20, 40, 120, 120), await look(260, 40, 120, 120), await look(150, 0, 100, 200)];
+  });
+  assert.ok(left.cover > 0.3 && right.cover > 0.3, `${left.cover} ${right.cover}`);
+  assert.ok(left.color[0] > 240 && left.color[2] < 15 && right.color[2] > 240 && right.color[0] < 15);
+  assert.ok(empty.cover < 0.005, String(empty.cover));
+});
+
+test("a new text moves the dots there", async () => {
+  const [before, blank, back] = await run(async () => {
+    const dots = createDots(c, { shape: "hello", color: "#080" });
+    await wait(2000);
+    const before = await look(0, 0, 400, 200);
+    dots.set({ shape: "" });
+    await wait(200);
+    const blank = await look(0, 0, 400, 200);
+    dots.set({ shape: "سلام" });
+    await wait(2000);
+    return [before, blank, await look(0, 0, 400, 200)];
+  });
+  assert.ok(before.cover > 0.03 && before.color[1] > 120);
+  assert.equal(blank.cover, 0);
+  assert.ok(back.cover > 0.03);
+});
+
+test("a broken force is reported by line and the last good one keeps running", async () => {
+  const { problem, told, cover, first } = await run(async () => {
+    const told = [];
+    const dots = createDots(c, { shape: box(100, 50, 200, 100), onProblem: (problem) => told.push(problem.line) });
+    const problem = dots.set({ force: forces.push.replace("return spring", "retrn spring") });
+    await wait(2000);
+    const { cover } = await look(100, 50, 200, 100);
+    dots.destroy();
+    const first = [];
+    createDots(c, { shape: box(100, 50, 200, 100), force: "nonsense", onProblem: (problem) => first.push(problem.line) });
+    await wait(2000);
+    return { problem, told, cover, first: [first, (await look(100, 50, 200, 100)).cover > 0.3] };
+  });
+  assert.equal(problem.line, 8);
+  assert.match(problem.message, /retrn/);
+  assert.deepEqual(told, [8]);
+  assert.ok(cover > 0.3);
+  assert.deepEqual(first, [[1], true]);
+});
+
+test("dots a force has lost come home", async () => {
+  const cover = await run(async () => {
+    const head = "vec2 force(vec2 pos, vec2 vel, vec2 home, vec2 pointer, float seed, float time) {";
+    const dots = createDots(c, { shape: box(100, 50, 200, 100) });
+    dots.set({ force: `${head} return vec2(0.0 / (time * 0.0)); }` });
+    await wait(300);
+    dots.set({ force: forces.push });
+    await wait(1500);
+    return (await look(100, 50, 200, 100)).cover;
+  });
+  assert.ok(cover > 0.3);
+});
+
+test("dots make way for the pointer and return", async () => {
+  const [calm, pushed, moved, after] = await run(async () => {
+    const dots = createDots(c, { shape: box(100, 50, 200, 100) });
+    await wait(2000);
+    const calm = (await look(180, 80, 40, 40)).cover;
+    c.dispatchEvent(new PointerEvent("pointermove", { clientX: 200, clientY: 100, pointerType: "mouse" }));
+    await wait(1000);
+    const pushed = (await look(180, 80, 40, 40)).cover;
+    c.dispatchEvent(new PointerEvent("pointerleave"));
+    dots.point(120, 100);
+    await wait(1200);
+    const moved = (await look(110, 80, 20, 40)).cover;
+    dots.point();
+    await wait(1500);
+    return [calm, pushed, moved, (await look(180, 80, 40, 40)).cover];
+  });
+  assert.ok(calm > 0.3 && pushed < 0.05 && moved < 0.05 && after > 0.3, [calm, pushed, moved, after].join());
+});
+
+test("uniforms reach the force, and set() adds to them", async () => {
+  const result = await run(async () => {
+    const force = `vec2 force(vec2 pos, vec2 vel, vec2 home, vec2 pointer, float seed, float time) {
+      return (home + shift * amount - pos) * 40.0 - vel * 9.0;
+    }`;
+    const dots = createDots(c, { shape: box(20, 50, 100, 100), force, uniforms: { shift: [1, 0], amount: 0 } });
+    await wait(1800);
+    const before = (await look(260, 50, 100, 100)).cover;
+    const problem = dots.set({ uniforms: { amount: 240 } });
+    await wait(1800);
+    const names = ["df_x", "a b"].map((name) => { try { dots.set({ uniforms: { [name]: 1 } }); return "fine"; } catch (error) { return error.name; } });
+    return [before, problem, (await look(260, 50, 100, 100)).cover > 0.3, names];
+  });
+  assert.deepEqual(result, [0, null, true, ["TypeError", "TypeError"]]);
+});
+
+test("people who asked for less motion see the finished shape, standing still", async () => {
+  const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 400, height: 200 } });
+  await page.goto(`${url}/tests/page.html`);
+  await page.waitForFunction("window.ready");
+  // A picture that is drawn once can't be read back from the canvas, so this looks at the screen.
+  const screen = async () => {
+    const shot = (await page.screenshot()).toString("base64");
+    const dark = await page.evaluate(async (shot) => {
+      const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${shot}`)).blob());
+      const context = new OffscreenCanvas(400, 200).getContext("2d");
+      context.drawImage(image, 0, 0);
+      const part = (x, y, w, h) => { const { data } = context.getImageData(x, y, w, h); let sum = 0; for (let i = 0; i < data.length; i += 4) sum += 1 - data[i] / 255; return sum / (w * h); };
+      return [part(100, 50, 200, 100), part(0, 0, 80, 40)];
+    }, shot);
+    return { shot, dark };
+  };
+  await page.evaluate(() => { window.dots = createDots(c, { shape: box(100, 50, 200, 100), force: forces.burst }); return wait(200); });
+  const first = await screen();
+  await page.evaluate(() => wait(400));
+  const later = await screen();
+  await page.evaluate(() => { dots.set({ shape: box(0, 0, 80, 40), count: 12000 }); return wait(200); });
+  const next = await screen();
+  assert.ok(first.dark[0] > 0.3 && first.dark[1] === 0, first.dark.join());
+  assert.equal(later.shot, first.shot);
+  assert.ok(next.dark[0] === 0 && next.dark[1] > 0.3, next.dark.join());
+  assert.deepEqual(await page.evaluate(() => ({ ...dots.stats })), { fps: 0, ms: 0 });
+  await page.close();
+});
+
+test("destroy stops everything, and the canvas can be used again", async () => {
+  const [gone, again] = await run(async () => {
+    for (let i = 0; i < 3; i++) createDots(c, { shape: "a" }).destroy();
+    await wait(200);
+    const gone = (await look(0, 0, 400, 200)).cover;
+    createDots(c, { shape: box(100, 50, 200, 100) });
+    await wait(2000);
+    return [gone, (await look(100, 50, 200, 100)).cover];
+  });
+  assert.equal(gone, 0);
+  assert.ok(again > 0.3);
+});
+
+test("a canvas without a size from CSS keeps its size", async () => {
+  const size = await run(async () => {
+    const canvas = document.body.appendChild(document.createElement("canvas"));
+    canvas.style.cssText = "width:auto;height:auto";
+    createDots(canvas, { shape: "a" });
+    await wait(500);
+    return [canvas.clientWidth, canvas.clientHeight, canvas.width];
+  }, { deviceScaleFactor: 2 });
+  assert.deepEqual(size, [300, 150, 600]);
+});
+
+test("the count can grow to a million and shrink again", async () => {
+  const [big, small] = await run(async () => {
+    const dots = createDots(c, { shape: box(100, 50, 200, 100), count: 100 });
+    await wait(300);
+    dots.set({ count: 1_000_000 });
+    await wait(1500);
+    dots.set({ count: 1000 });
+    await wait(2500);
+    return [dots.set({ force: forces.wave }), (await look(100, 50, 200, 100)).cover];
+  });
+  assert.equal(big, null);
+  assert.ok(small > 0.2, String(small));
+});
+
+test("comes back after the browser took the graphics card away", async () => {
+  const [cover, problems] = await run(async () => {
+    const problems = [];
+    createDots(c, { shape: box(100, 50, 200, 100), onProblem: (problem) => problems.push(problem.message) });
+    await wait(300);
+    const lose = c.getContext("webgl2").getExtension("WEBGL_lose_context");
+    lose.loseContext();
+    await wait(200);
+    lose.restoreContext();
+    await wait(2000);
+    const { cover } = await look(100, 50, 200, 100);
+    lose.loseContext();
+    await wait(200);
+    return [cover, problems.length];
+  });
+  assert.ok(cover > 0.3);
+  assert.equal(problems, 1);
+});
+
+test("the demo page works", async () => {
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto(`${url}/demo/`);
+  await page.click("text=whirl");
+  await page.fill("#force", (await page.inputValue("#force")).replace("return", "retrn"));
+  await page.waitForFunction(() => /^Line \d+: .*retrn/.test(document.getElementById("result").textContent));
+  await page.click("text=Heart");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+});

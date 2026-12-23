@@ -1,0 +1,47 @@
+{
+  "name": "dotforce",
+  "version": "0.1.0",
+  "description": "Text and drawings made of up to millions of dots, moved on the graphics card by one GLSL function you write. No dependencies.",
+  "keywords": [
+    "webgl2",
+    "particles",
+    "canvas",
+    "glsl",
+    "shader",
+    "text",
+    "animation",
+    "transform-feedback"
+  ],
+  "license": "MIT",
+  "author": "AwfulSolution (https://github.com/AwfulSolution)",
+  "homepage": "https://github.com/BrogrammerSimpletons/dotforce#readme",
+  "bugs": "https://github.com/BrogrammerSimpletons/dotforce/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/BrogrammerSimpletons/dotforce.git"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./llms.txt": "./llms.txt"
+  },
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "llms.txt"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "prepare": "tsc",
+    "demo": "tsc && node demo/serve.mjs",
+    "test": "tsc && node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.65.0",
+    "typescript": "^7.1.2"
+  }
+}

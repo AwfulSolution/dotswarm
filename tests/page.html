@@ -1,0 +1,26 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>body { margin: 0 } canvas { display: block; width: 400px; height: 200px }</style>
+<canvas id="c"></canvas>
+<script type="module">
+import * as lib from "../dist/index.js";
+Object.assign(window, lib);
+const c = document.getElementById("c");
+window.frame = () => new Promise(requestAnimationFrame);
+window.wait = (ms) => new Promise((done) => setTimeout(done, ms));
+/** The picture on the canvas, at 400 by 200: how much of a box is covered, from 0 to 1, and its average colour. */
+window.look = async (x, y, w, h, canvas = c) => {
+  await frame();
+  const copy = Object.assign(document.createElement("canvas"), { width: 400, height: 200 }).getContext("2d", { willReadFrequently: true });
+  copy.drawImage(canvas, 0, 0, 400, 200);
+  const { data } = copy.getImageData(x, y, w, h);
+  let [r, g, b, a] = [0, 0, 0, 0];
+  for (let i = 0; i < data.length; i += 4) {
+    const alpha = data[i + 3] / 255;
+    r += data[i] * alpha; g += data[i + 1] * alpha; b += data[i + 2] * alpha; a += alpha;
+  }
+  return { cover: a / (w * h), color: a ? [r / a, g / a, b / a].map(Math.round) : null };
+};
+window.box = (x, y, w, h, color = "#000") => (context) => { context.fillStyle = color; context.fillRect(x, y, w, h); };
+window.ready = true;
+</script>

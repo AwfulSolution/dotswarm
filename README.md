@@ -1,0 +1,163 @@
+# dotforce
+
+Text and drawings made of dots, moved by one function you write.
+
+![Dots form a word, make way for the pointer, and then form a heart](./docs/dotforce.gif)
+
+You give it a word or a drawing. It fills the shape with dots and calls your function once per dot, every frame, on the graphics card. Your function returns an acceleration, and that is all you write.
+
+- Up to millions of dots. JavaScript only sends the pointer and the time.
+- Forces are plain GLSL text, so they can be changed while they run. A typo gets you the line and the compiler's message, and the last good force keeps running.
+- 7.5 KB gzipped, no dependencies, types included.
+- Stops working when it is off screen or in a background tab, and shows a still picture to people who asked for less motion.
+
+## Install
+
+```sh
+npm install github:BrogrammerSimpletons/dotforce
+```
+
+## Use
+
+```html
+<canvas id="hello" style="width: 100%; height: 320px"></canvas>
+```
+
+```js
+import { createDots } from "dotforce";
+
+const dots = createDots(document.getElementById("hello"), { shape: "hello" });
+```
+
+The canvas needs a size from CSS. `createDots` returns `null` where WebGL 2 is missing, so you can show something else there.
+
+Everything can be changed later, and the dots fly to their new places:
+
+```js
+dots.set({ shape: "goodbye", count: 40_000 });
+dots.destroy(); // when you are done
+```
+
+## Write a force
+
+```glsl
+vec2 force(vec2 pos, vec2 vel, vec2 home, vec2 pointer, float seed, float time) {
+  vec2 spring = (home - pos) * 40.0;
+  vec2 drag = -vel * 7.0;
+  vec2 away = pos - pointer;
+  vec2 push = normalize(away + 0.001) * exp(-dot(away, away) / 5000.0) * 6000.0;
+  return spring + drag + push;
+}
+```
+
+| | |
+|---|---|
+| `pos`, `vel` | where the dot is, and how fast it moves |
+| `home` | its place in the shape |
+| `pointer` | the mouse or finger, far away when there is none |
+| `seed` | 0 to 1, different for every dot |
+| `time` | seconds since the start |
+| `resolution` | the size of the canvas |
+
+Distances are in CSS pixels, from the top left, with y pointing down. Keep the spring and the drag unless you want the dots to leave.
+
+Pass it as text: `dots.set({ force: code })`. Four come with the library: `forces.push` (the default), `forces.whirl`, `forces.wave`, and `forces.burst`. They are text too, so you can print one and start from there.
+
+### Your own values
+
+```js
+dots.set({
+  uniforms: { strength: 2, wind: [300, 0] },
+  force: `
+    vec2 force(vec2 pos, vec2 vel, vec2 home, vec2 pointer, float seed, float time) {
+      return (home - pos) * 40.0 * strength - vel * 7.0 + wind * seed;
+    }`,
+});
+dots.set({ uniforms: { strength: 0.5 } }); // cheap: nothing is compiled again
+```
+
+They are declared for you. A number becomes a `float`, an array of 2, 3, or 4 numbers a `vec2`, `vec3`, or `vec4`.
+
+## Draw a shape
+
+A shape can also be a function that draws on a normal 2D canvas. Whatever it fills becomes dots, in the colour you drew it.
+
+```js
+dots.set({
+  shape: (c, width, height) => {
+    c.fillStyle = "tomato";
+    c.arc(width / 2, height / 2, height / 3, 0, Math.PI * 2);
+    c.fill();
+  },
+});
+```
+
+`c.drawImage(image, …)` works as well, once the image has loaded. Images from another domain need CORS.
+
+## All options
+
+| Option | Default | |
+|---|---|---|
+| `shape` | required | a line of text, or a drawing function |
+| `count` | `9000` | number of dots, up to 4,000,000 |
+| `force` | `forces.push` | GLSL code |
+| `uniforms` | `{}` | your own values for the force |
+| `dotSize` | `1` | relative to the size that just keeps the dots apart |
+| `color`, `font`, `weight` | `"#101113"`, `"sans-serif"`, `700` | for text shapes, as in CSS |
+| `pointerTarget` | the canvas | where the pointer is followed: an element, `window`, or `null` |
+| `maxPixelRatio` | `2` | lower it to save work on sharp screens |
+| `onProblem` | | called with `{ line, message }` when a force doesn't compile |
+
+The last three are only for `createDots`. The rest also work with `dots.set()`, which returns the problem with a new force, or `null`.
+
+`dots.point(x, y)` moves the pointer yourself, and `dots.point()` takes it away. `dots.stats` has `fps` and `ms`, the JavaScript time per frame.
+
+## React
+
+```jsx
+function Dots({ text }) {
+  const canvas = useRef(null);
+  const dots = useRef(null);
+  useEffect(() => {
+    dots.current = createDots(canvas.current, { shape: "" });
+    return () => dots.current?.destroy();
+  }, []);
+  useEffect(() => {
+    dots.current?.set({ shape: text });
+  }, [text]);
+  return <canvas ref={canvas} role="img" aria-label={text} style={{ width: "100%", height: 320 }} />;
+}
+```
+
+In Next.js, put it in a file that starts with `"use client"`.
+
+## Good to know
+
+- A canvas says nothing to a screen reader. Give it `role="img"` and an `aria-label`.
+- If something lies on top of the canvas, pass `pointerTarget: window`.
+- A million dots take about 44 MB of graphics memory. Phones are happier with fewer.
+- A force is code that runs on your visitor's graphics card. Don't run one written by a stranger without asking.
+- It needs WebGL 2, which current versions of Chrome, Edge, Firefox, and Safari have. The tests run in Chromium.
+
+## For AI assistants
+
+[`llms.txt`](./llms.txt) has the whole API, the rules, and ready recipes in one file. It also comes with the package, at `node_modules/dotforce/llms.txt`. Point your assistant to it:
+
+> Read node_modules/dotforce/llms.txt, then add a heading made of dots to my page.
+
+[`AGENTS.md`](./AGENTS.md) is for assistants that work on this repository.
+
+## Work on it
+
+```sh
+npm install
+npm run demo                        # a page where you can change the force
+npx playwright install chromium     # once, for the tests
+npm test
+```
+
+## Who made it
+
+dotforce is an open source project of [brogrammers_](https://brogrammers.lol), written by [@AwfulSolution](https://github.com/AwfulSolution). MIT licence.
+
+Its home is [BrogrammerSimpletons/dotforce](https://github.com/BrogrammerSimpletons/dotforce). Please open issues and pull requests there.

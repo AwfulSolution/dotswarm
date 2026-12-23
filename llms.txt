@@ -1,0 +1,172 @@
+# dotforce
+
+> Browser library (ESM, TypeScript types, no dependencies). It fills text or a drawing with dots on a `<canvas>` and moves them with one GLSL function that runs on the graphics card (WebGL 2 transform feedback). This file is the complete reference; nothing else is needed to use the library.
+
+Install: `npm install github:BrogrammerSimpletons/dotforce`
+Import: `import { createDots, forces } from "dotforce";` (these two are the only runtime exports)
+
+## Smallest working example
+
+```html
+<canvas id="dots" role="img" aria-label="hello" style="width:100%;height:320px"></canvas>
+<script type="module">
+  import { createDots } from "dotforce";
+  const dots = createDots(document.getElementById("dots"), { shape: "hello" });
+  if (!dots) { /* WebGL 2 is missing: show the text in another way */ }
+</script>
+```
+
+(A bare import like this needs a bundler or an import map.)
+
+## API
+
+```ts
+function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dots | null;
+
+type DotsSettings = {                      // createDots() and dots.set()
+  shape: string | Draw;                    // required in createDots(). One line of text, or a drawing
+  count?: number;                          // default 9000, 1 to 4_000_000
+  force?: string;                          // default forces.push. GLSL source, see below
+  uniforms?: Record<string, number | readonly number[]>; // default {}. number = float, arrays of 2/3/4 = vec2/vec3/vec4
+  dotSize?: number;                        // default 1, a factor
+  color?: string;                          // default "#101113". Text shapes only
+  font?: string;                           // default "sans-serif". CSS font-family, text shapes only
+  weight?: number | string;                // default 700. Text shapes only
+};
+type DotsOptions = DotsSettings & {        // createDots() only
+  pointerTarget?: HTMLElement | Window | null; // default: the canvas
+  maxPixelRatio?: number;                  // default 2
+  onProblem?: (problem: Problem) => void;
+};
+type Draw = (context: CanvasRenderingContext2D, width: number, height: number) => void; // CSS pixels
+type Problem = { line: number; message: string }; // line counts from 1 in your code; 0 = about no line
+
+type Dots = {
+  set(settings: Partial<DotsSettings>): Problem | null; // changes what is given, keeps the rest
+  point(x?: number, y?: number): void;     // set the pointer in CSS pixels from the canvas's top left; no arguments = no pointer
+  readonly stats: { readonly fps: number; readonly ms: number };
+  destroy(): void;                         // the same canvas can be used again afterwards
+};
+
+const forces: { push: string; whirl: string; wave: string; burst: string };
+```
+
+## The force
+
+GLSL ES 3.00. The code must define exactly this function; helper functions and constants may stand above it. It is called once per dot per frame and returns an acceleration in CSS pixels per second squared.
+
+```glsl
+vec2 force(vec2 pos, vec2 vel, vec2 home, vec2 pointer, float seed, float time) {
+  vec2 spring = (home - pos) * 40.0;
+  vec2 drag = -vel * 7.0;
+  return spring + drag;
+}
+```
+
+- `pos`, `home`, `pointer`: CSS pixels from the canvas's top left, y pointing DOWN. `vel`: pixels per second.
+- `pointer` is (-10000, -10000) when there is none. Use a falloff such as `exp(-dot(away, away) / 5000.0)`, so that far away means no effect.
+- `seed`: 0 to 1, constant per dot, different between dots. `time`: seconds.
+- `uniform vec2 resolution` (canvas size in CSS pixels) and everything in `uniforms` are already declared. Declaring them again is an error.
+- Do not write `#version`, `precision`, `main`, or `uniform` lines. Names starting with `df_` are reserved.
+- Write floats with a decimal point: `2.0`, not `2`. GLSL ES doesn't convert integers.
+- Parameters can be assigned to, for example `home.y += 10.0;`.
+- Guard divisions and `normalize()` against zero: `normalize(away + 0.001)`.
+
+Numbers that work: spring 20 to 80, drag 4 to 12 (higher settles faster, lower swings longer), pushes from a pointer 2000 to 10000. Without a spring the dots never return. Speed is limited to 6000 pixels per second, a time step to 1/30 s, and a dot that ends up at NaN or far outside goes back home.
+
+## Rules
+
+1. Give the canvas a width and height in CSS. Never set its `width` and `height` attributes; the library does that.
+2. Create once, then use `set()`. Don't call `createDots()` again for a new text.
+3. Call `destroy()` when the canvas goes away (React effect cleanup, Vue `onUnmounted`).
+4. Always handle `null` from `createDots()`.
+5. Browser only: call it in an effect or a client component. Importing it on a server is safe.
+6. To change a value every frame or on scroll, use a uniform. Changing `force` compiles a shader; changing `shape`, `count`, `dotSize`, `color`, `font`, or `weight` works out every dot's place again.
+7. Don't use the canvas for a 2D context or another library as well.
+8. Give the canvas `role="img"` and an `aria-label`. If the text is a heading, keep a real heading in the page.
+9. If other elements cover the canvas, pass `pointerTarget: window`.
+10. With `prefers-reduced-motion` the shape is shown still, no force runs, and `stats` stays 0. This is on purpose.
+11. `set()` merges `uniforms` with the earlier ones; a uniform can't be removed.
+12. A force that doesn't compile is not used. Its `Problem` is returned by `set()` and passed to `onProblem`; the last good force keeps running.
+
+## Recipes
+
+React (also with Strict Mode; in Next.js add "use client"):
+
+```jsx
+function Dots({ text }) {
+  const canvas = useRef(null);
+  const dots = useRef(null);
+  useEffect(() => {
+    dots.current = createDots(canvas.current, { shape: "" });
+    return () => dots.current?.destroy();
+  }, []);
+  useEffect(() => { dots.current?.set({ shape: text }); }, [text]);
+  return <canvas ref={canvas} role="img" aria-label={text} style={{ width: "100%", height: 320 }} />;
+}
+```
+
+A drawing. Everything at least half opaque becomes dots in the colour it was drawn with:
+
+```js
+dots.set({ shape: (c, w, h) => {
+  c.fillStyle = "#e11d48"; c.fillRect(w * 0.2, h * 0.3, w * 0.25, h * 0.4);
+  c.fillStyle = "#2563eb"; c.fillRect(w * 0.55, h * 0.3, w * 0.25, h * 0.4);
+} });
+```
+
+A logo or picture (same origin or CORS, transparent background):
+
+```js
+const image = new Image();
+image.src = "/logo.png";
+await image.decode();
+dots.set({ shape: (c, w, h) => {
+  const scale = Math.min(w / image.width, h / image.height) * 0.8;
+  c.drawImage(image, (w - image.width * scale) / 2, (h - image.height * scale) / 2, image.width * scale, image.height * scale);
+} });
+```
+
+Dots drawn to the pointer:
+
+```glsl
+vec2 force(vec2 pos, vec2 vel, vec2 home, vec2 pointer, float seed, float time) {
+  vec2 toward = pointer - pos;
+  float near = exp(-dot(toward, toward) / 20000.0);
+  return (home - pos) * 40.0 - vel * 7.0 + toward * near * 90.0;
+}
+```
+
+Restless dots that never quite stand still:
+
+```glsl
+vec2 force(vec2 pos, vec2 vel, vec2 home, vec2 pointer, float seed, float time) {
+  float angle = seed * 6.2832 + time * (0.5 + seed);
+  home += vec2(cos(angle), sin(angle)) * 4.0;
+  return (home - pos) * 40.0 - vel * 7.0;
+}
+```
+
+Falling apart as the page scrolls. Create with `uniforms: { strength: 0 }`, then:
+
+```glsl
+vec2 force(vec2 pos, vec2 vel, vec2 home, vec2 pointer, float seed, float time) {
+  float angle = seed * 6.2832;
+  home += vec2(cos(angle), sin(angle)) * strength * 400.0 * fract(seed * 91.7);
+  return (home - pos) * 40.0 - vel * 9.0;
+}
+```
+
+```js
+addEventListener("scroll", () => dots.set({ uniforms: { strength: Math.min(1, scrollY / 600) } }), { passive: true });
+```
+
+## When something is wrong
+
+- Nothing shows: the canvas has no height in CSS, `createDots()` returned null, the shape is empty, or `color` equals the background.
+- `'x' : undeclared identifier`: a uniform that isn't in `uniforms`, or a typo.
+- `cannot convert from 'const int' to 'highp float'` or `wrong operand types`: a number without a decimal point.
+- The pointer does nothing: another element covers the canvas (rule 9).
+- Nothing moves: the system asks for reduced motion (rule 10).
+- `SecurityError` from `getImageData`: the picture comes from another origin without CORS.
+- Letters look like the wrong font: load the web font with `@font-face` and pass its family in `font`; the library waits for it.
