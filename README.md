@@ -5,7 +5,7 @@ Particle text and drawings for websites. One line puts them on your page, and on
 ![The word dotswarm, made of dots. A mouse pointer stirs it, then the same dots turn into a ring, a code symbol, a double helix, a galaxy, and back into the word](https://raw.githubusercontent.com/BrogrammerSimpletons/dotswarm/main/docs/dotswarm.webp)
 
 - **[Try it in your browser](https://brogrammersimpletons.github.io/dotswarm/)** and change the function while it runs.
-- **[See it in real use on brogrammers.lol](https://brogrammers.lol/en/lab#open-source)**, the website of our team, brogrammers_. dotswarm was built for it.
+- Built for **[brogrammers.lol](https://brogrammers.lol)**, the website of our team, brogrammers_. You can see it running in the [developer section](https://brogrammers.lol/en/lab#open-source).
 
 It is made for headings, logos, and anything else on a page that should catch the eye. Give it a word or a drawing, and it fills the shape with dots that make way for the mouse.
 
