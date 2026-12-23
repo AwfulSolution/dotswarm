@@ -6,6 +6,7 @@ import type { Align } from "./shape.js";
 export const defaults = {
   count: 9000,
   force: forces.push as string,
+  look: "",
   uniforms: {} as Uniforms,
   dotSize: 1,
   color: "#101113",

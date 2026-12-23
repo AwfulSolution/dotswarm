@@ -170,15 +170,16 @@ test("the React component renders on a server", async () => {
   assert.match(renderToString(createElement(Dots, { shape: "a\nb", className: "big", pointerTarget: "window" })), /^<canvas role="img" aria-label="a b" class="big"/);
 });
 
-test("every force in the guides compiles", async () => {
+test("every force and look in the guides compiles", async () => {
   for (const file of ["README.md", "llms.txt"]) {
     const text = await readFile(new URL(`../${file}`, import.meta.url), "utf8");
     const code = [...text.matchAll(/```glsl\n([\s\S]*?)```/g)].map((match) => match[1]);
     assert.ok(code.length, file);
+    code.push(...[...text.matchAll(/look: `\n([\s\S]*?)`/g)].map((match) => match[1]));
     const page = await browser.newPage();
     await page.goto(`${url}/tests/page.html`);
     await page.waitForFunction("window.ready");
-    const problems = await page.evaluate((code) => { const dots = createDots(c, { shape: "a", uniforms: { strength: 1, wind: [0, 0] } }); return code.map((force) => dots.set({ force })); }, code);
+    const problems = await page.evaluate((code) => { const dots = createDots(c, { shape: "a", uniforms: { strength: 1, wind: [0, 0] } }); return code.map((code) => dots.set(code.includes("void look(") ? { look: code } : { force: code })); }, code);
     assert.deepEqual(problems, code.map(() => null), file);
     await page.close();
   }
@@ -356,6 +357,102 @@ test("comes back after the browser took the graphics card away", async (t) => {
   t.diagnostic(`context back after ${restored} ms, dots after ${seen} ms`);
   assert.ok(cover > 0.3, String(cover));
   assert.equal(problems, 1);
+});
+
+test("dots can be given their places, one by one", async () => {
+  const [left, right, hidden, swapped] = await run(async () => {
+    const red = [1, 0, 0], blue = [0, 0, 1];
+    const at = (x, color) => ({ x, y: 100, color });
+    const dots = createDots(c, { shape: { places: [at(50, red), at(350, blue), at(200, [0, 0, 0, 0])], size: 40 } });
+    dots.settle();
+    await wait(200); // until the loop runs, a picture is gone before it can be read
+    const first = [await look(30, 80, 40, 40), await look(330, 80, 40, 40), await look(180, 80, 40, 40)];
+    // The first dot stays the first dot, so they cross.
+    dots.set({ shape: { places: [at(350, red), at(50, blue), at(200, red)], size: 40 } });
+    await wait(2500);
+    return [...first, await look(330, 80, 40, 40)];
+  });
+  assert.ok(left.cover > 0.6 && right.cover > 0.6, `${left.cover} ${right.cover}`);
+  assert.deepEqual([left.color, right.color, swapped.color], [[255, 0, 0], [0, 0, 255], [255, 0, 0]]);
+  assert.equal(hidden.cover, 0);
+});
+
+test("a look changes colour and size, and its mistakes are reported by line", async () => {
+  const [left, right, problem, after] = await run(async () => {
+    const dots = createDots(c, {
+      shape: box(0, 0, 400, 200),
+      uniforms: { edge: 200 },
+      look: `void look(inout vec4 color, inout float size, vec2 pos, float seed, float time) {
+        if (pos.x < edge) color = vec4(1.0, 0.0, 0.0, 1.0);
+        else size = 0.0;
+      }`,
+    });
+    dots.settle();
+    await wait(200);
+    const sides = [await look(20, 20, 160, 160), await look(220, 20, 160, 160)];
+    const problem = dots.set({ look: "\nvoid look(inout vec4 color, inout float size, vec2 pos, float seed, float time) { oops; }" });
+    return [...sides, problem, await look(20, 20, 160, 160)];
+  });
+  assert.deepEqual(left.color, [255, 0, 0]);
+  assert.equal(right.cover, 0);
+  assert.equal(problem.in, "look");
+  assert.equal(problem.line, 2);
+  assert.deepEqual(after.color, [255, 0, 0]);
+});
+
+test("a force knows where a dot came from, how long ago, and its colour", async () => {
+  const [half, end, others] = await run(async () => {
+    const at = (x, green) => ({ places: [{ x, y: 100, color: [0, green, 0] }], size: 40 });
+    const dots = createDots(c, {
+      shape: at(50, 1),
+      uniforms: { most: 0.5 },
+      force: `vec2 force(vec2 pos, vec2 vel, vec2 home, vec2 pointer, float seed, float time) {
+        vec2 goal = mix(from, home, min(most, since * 4.0) * tint.g);
+        return (goal - pos) * 400.0 - vel * 40.0;
+      }`,
+    });
+    dots.settle();
+    dots.set({ shape: at(350, 1) });
+    await wait(1200);
+    const half = (await look(180, 80, 40, 40)).cover;
+    dots.set({ uniforms: { most: 1 } });
+    await wait(900);
+    const end = (await look(330, 80, 40, 40)).cover;
+    dots.set({ shape: at(50, 0) });
+    await wait(900);
+    return [half, end, (await look(330, 80, 40, 40)).cover];
+  });
+  assert.ok(half > 0.6 && end > 0.6 && others > 0.6, `${half} ${end} ${others}`);
+});
+
+test("shift moves the dots but not their shape, also in the middle of a journey", async () => {
+  const [moved, back, still] = await run(async () => {
+    const dots = createDots(c, { shape: { places: [{ x: 100, y: 100 }], size: 40 }, uniforms: { pull: 0 }, force: `vec2 force(vec2 pos, vec2 vel, vec2 home, vec2 pointer, float seed, float time) { return (mix(from, home, pull) - pos) * 400.0 - vel * 40.0; }` });
+    dots.settle();
+    dots.shift(200, 0);
+    await wait(500);
+    const moved = (await look(280, 80, 40, 40)).cover;
+    dots.set({ uniforms: { pull: 1 } });
+    await wait(900);
+    return [moved, (await look(80, 80, 40, 40)).cover, (await look(280, 80, 40, 40)).cover];
+  });
+  assert.ok(moved > 0.6 && back > 0.6 && still === 0, `${moved} ${back} ${still}`);
+});
+
+test("changes show without motion too", async () => {
+  const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 400, height: 200 } });
+  await page.goto(`${url}/tests/page.html`);
+  await page.waitForFunction("window.ready");
+  const shot = async (run) => {
+    await page.evaluate(run);
+    return (await page.screenshot()).toString("base64");
+  };
+  const plain = await shot(() => { window.dots = createDots(c, { shape: box(100, 50, 200, 100), uniforms: { size: 1 }, look: `void look(inout vec4 color, inout float width, vec2 pos, float seed, float time) { width *= size; }` }); return wait(200); });
+  const none = await shot(() => { dots.set({ uniforms: { size: 0 } }); return wait(200); });
+  const again = await shot(() => { dots.set({ uniforms: { size: 1 } }); return wait(200); });
+  assert.notEqual(none, plain);
+  assert.equal(again, plain);
+  await page.close();
 });
 
 test("the demo page works", async () => {

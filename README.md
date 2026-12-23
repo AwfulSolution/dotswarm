@@ -118,25 +118,48 @@ dots.set({
 
 `c.drawImage(image, …)` works as well, once the image has loaded. Images from another domain need CORS.
 
+### Your own places
+
+When you know exactly where every dot belongs, give the places instead of a drawing. The order is kept: the third dot of one shape becomes the third dot of the next. `size` is the diameter of a dot, everything in CSS pixels, and a colour is red, green, blue, and alpha from 0 to 1.
+
+```js
+dots.set({ shape: { places: [{ x: 40, y: 60, color: [1, 0, 0] }, { x: 80, y: 60 }], size: 6 } });
+```
+
+## Change how dots look
+
+`look` is a second piece of GLSL. It runs for every dot before it is drawn and may change its colour and its size (the diameter in CSS pixels). It knows your `uniforms` too.
+
+```js
+dots.set({
+  look: `
+    void look(inout vec4 color, inout float size, vec2 pos, float seed, float time) {
+      if (pos.y > resolution.y * 0.5) color.rgb = vec3(1.0);
+      size *= 0.8 + 0.4 * seed;
+    }`,
+});
+```
+
 ## All options
 
 | Option | Default | |
 |---|---|---|
-| `shape` | required | text, or a drawing function |
-| `count` | `9000` | number of dots, up to 4,000,000 |
+| `shape` | required | text, a drawing function, or `{ places, size }` |
+| `count` | `9000` | number of dots, up to 4,000,000; not used with `places` |
 | `force` | `forces.push` | GLSL code |
-| `uniforms` | `{}` | your own values for the force |
+| `look` | none | GLSL code for colour and size |
+| `uniforms` | `{}` | your own values for the force and the look |
 | `dotSize` | `1` | relative to the size that just keeps the dots apart |
 | `color`, `font`, `weight` | `"#101113"`, `"sans-serif"`, `700` | for text shapes, as in CSS |
 | `align` | `"center"` | `"left"`, `"center"`, or `"right"`, for text with several lines |
 | `lineHeight` | `1.15` | distance between lines, relative to the font size |
 | `pointerTarget` | the canvas | where the pointer is followed: an element, `window` (or `"window"`), or `null` |
 | `maxPixelRatio` | `2` | lower it to save work on sharp screens |
-| `onProblem` | | called with `{ line, message }` when a force doesn't compile |
+| `onProblem` | | called with `{ line, message, in }` when a force or a look doesn't compile |
 
-The last three are only for `createDots`. The rest also work with `dots.set()`, which returns the problem with a new force, or `null`.
+The last three are only for `createDots`. The rest also work with `dots.set()`, which returns the problem with a new force or look, or `null`.
 
-`dots.point(x, y)` moves the pointer yourself, and `dots.point()` takes it away. `dots.stats` has `fps` and `ms`, the JavaScript time per frame.
+`dots.point(x, y)` moves the pointer yourself, and `dots.point()` takes it away. `dots.settle()` puts every dot in its place at once. `dots.shift(x, y)` moves all dots but not the shape, for when the canvas itself has moved. `dots.stats` has `fps` and `ms`, the JavaScript time per frame.
 
 ## React
 

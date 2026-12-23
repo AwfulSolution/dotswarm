@@ -1,7 +1,7 @@
 import { HOME_BYTES, type Homes } from "./shape.js";
 
-/** What is wrong with a force: the line in your code, starting at 1 (0 when it is about no line), and the compiler's words. */
-export type Problem = { line: number; message: string };
+/** What is wrong with a force or a look: the line in your code, starting at 1 (0 when it is about no line), and the compiler's words. */
+export type Problem = { line: number; message: string; in?: "force" | "look" };
 /** Your own values inside the force: a number becomes `float`, an array of 2, 3 or 4 numbers becomes `vec2`, `vec3` or `vec4`. */
 export type Uniforms = Record<string, number | readonly number[]>;
 
@@ -22,43 +22,65 @@ const before = (declarations: string) => `#version 300 es
 precision highp float;
 layout(location = 0) in vec4 df_state;
 layout(location = 1) in vec2 df_home;
+layout(location = 2) in vec4 tint;
+layout(location = 4) in vec2 df_from;
 out vec4 df_next;
 uniform vec2 resolution;
 uniform vec2 df_pointer;
+uniform vec2 df_shift;
+uniform vec2 df_shifted;
 uniform float df_time;
 uniform float df_dt;
+uniform float since;
+vec2 from;
 ${declarations}
 #line 1
 `;
+const SEED = "float((uint(gl_VertexID) * 2654435761u) >> 8) / 16777216.0";
 const AFTER = `
 void main() {
-  float seed = float((uint(gl_VertexID) * 2654435761u) >> 8) / 16777216.0;
+  float seed = ${SEED};
+  from = df_from + df_shifted;
   vec2 v = df_state.zw + force(df_state.xy, df_state.zw, df_home, df_pointer, seed, df_time) * df_dt;
   float speed = length(v);
   if (speed > 6000.0) v *= 6000.0 / speed;
-  vec2 p = df_state.xy + v * df_dt;
+  vec2 p = df_state.xy + v * df_dt + df_shift;
   // Whatever the force comes up with, a dot that is lost starts again from home. NaN fails every comparison.
   bool fine = abs(p.x) < 1e5 && abs(p.y) < 1e5 && abs(v.x) < 1e5 && abs(v.y) < 1e5;
   df_next = fine ? vec4(p, v) : vec4(df_home, 0.0, 0.0);
 }`;
 const NOTHING = `#version 300 es
 precision lowp float; out vec4 c; void main() { c = vec4(0.0); }`;
-const DRAW = `#version 300 es
+const PLAIN = "void look(inout vec4 color, inout float size, vec2 pos, float seed, float time) {}";
+const drawOf = (declarations: string, look: string) => `#version 300 es
 precision highp float;
-layout(location = 0) in vec4 state;
-layout(location = 2) in vec4 color;
-layout(location = 3) in vec4 before;
-uniform vec2 screen; uniform float radius; uniform float fade; out vec3 tint; out float size;
+layout(location = 0) in vec4 df_state;
+layout(location = 2) in vec4 df_color;
+layout(location = 3) in vec4 df_before;
+uniform vec2 resolution;
+uniform float since;
+uniform float df_time; uniform float df_radius; uniform float df_ratio; uniform float df_fade;
+out vec4 df_tint; out float df_width; out float df_soft;
+${declarations}
+#line 1
+${look || PLAIN}
 void main() {
-  gl_Position = vec4(state.x / screen.x * 2.0 - 1.0, 1.0 - state.y / screen.y * 2.0, 0.0, 1.0);
-  size = ceil(radius * 2.0 + 2.0); gl_PointSize = size; tint = mix(before.rgb, color.rgb, fade);
+  vec4 color = mix(df_before, df_color, df_fade);
+  float size = df_radius * 2.0;
+  look(color, size, df_state.xy, ${SEED}, df_time);
+  df_soft = max(0.0, size) * 0.5 * df_ratio;
+  df_width = ceil(df_soft * 2.0 + 2.0);
+  df_tint = clamp(color, 0.0, 1.0);
+  // What can't be seen is left out.
+  gl_Position = df_tint.a > 0.0 && df_soft > 0.0 ? vec4(df_state.x / resolution.x * 2.0 - 1.0, 1.0 - df_state.y / resolution.y * 2.0, 0.0, 1.0) : vec4(2.0, 2.0, 0.0, 1.0);
+  gl_PointSize = df_width;
 }`;
 const DISC = `#version 300 es
 precision highp float;
-in vec3 tint; in float size; uniform float radius; out vec4 color;
+in vec4 df_tint; in float df_width; in float df_soft; out vec4 color;
 void main() {
-  float a = clamp(radius + 0.5 - length(gl_PointCoord - 0.5) * size, 0.0, 1.0) * min(1.0, radius * 2.0);
-  color = vec4(tint * a, a);
+  float a = clamp(df_soft + 0.5 - length(gl_PointCoord - 0.5) * df_width, 0.0, 1.0) * min(1.0, df_soft * 2.0) * df_tint.a;
+  color = vec4(df_tint.rgb * a, a);
 }`;
 
 export type Gpu = NonNullable<ReturnType<typeof createGpu>>;
@@ -94,19 +116,40 @@ export function createGpu(canvas: HTMLCanvasElement) {
     return gl.getProgramParameter(program, gl.LINK_STATUS) ? program : fail(gl.getProgramInfoLog(program));
   };
 
-  const drawing = build(DRAW, DISC);
-  if (typeof drawing === "string") return null;
-  const look = { screen: gl.getUniformLocation(drawing, "screen"), radius: gl.getUniformLocation(drawing, "radius"), fade: gl.getUniformLocation(drawing, "fade") };
-
-  let moving: WebGLProgram | null = null;
-  const places = new Map<string, WebGLUniformLocation | null>();
-  const at = (name: string) => {
-    if (!places.has(name)) places.set(name, gl.getUniformLocation(moving!, name));
-    return places.get(name)!;
+  /** A program, and where its uniforms are. */
+  const kit = (program: WebGLProgram) => {
+    const places = new Map<string, WebGLUniformLocation | null>();
+    const at = (name: string) => {
+      if (!places.has(name)) places.set(name, gl.getUniformLocation(program, name));
+      return places.get(name)!;
+    };
+    const give = (uniforms: Uniforms) => {
+      for (const name in uniforms) {
+        const value = uniforms[name]!;
+        if (typeof value === "number") gl.uniform1f(at(name), value);
+        else if (value.length === 2) gl.uniform2fv(at(name), value as number[]);
+        else if (value.length === 3) gl.uniform3fv(at(name), value as number[]);
+        else gl.uniform4fv(at(name), value as number[]);
+      }
+    };
+    return { program, at, give };
   };
+  type Kit = ReturnType<typeof kit>;
+  const problemOf = (log: string, code: string, where: "force" | "look"): Problem => {
+    const found = /ERROR:\s*\d+:(\d+):\s*([^\n]*)/.exec(log);
+    const last = code.split("\n").length;
+    return { line: found ? Math.min(last, Math.max(1, Number(found[1]))) : 0, message: (found?.[2] ?? log).trim(), in: where };
+  };
+
+  const first = build(drawOf("", ""), DISC);
+  if (typeof first === "string") return null;
+  let drawing: Kit | null = kit(first);
+  let moving: Kit | null = null;
+  const running = { force: "", look: drawOf("", "") }; // the whole source of both
 
   type Side = { state: WebGLBuffer; reads: WebGLVertexArrayObject; writes: WebGLTransformFeedback };
   const homes = gl.createBuffer();
+  const starts = gl.createBuffer(); // the state every dot was in when the shape last changed
   let sides: Side[] = [];
   let room = 0;
   let count = 0;
@@ -115,6 +158,7 @@ export function createGpu(canvas: HTMLCanvasElement) {
   let radiusBefore = 1;
   let shown = 0;
   let tints = new Uint32Array(0);
+  let shifted: [number, number] = [0, 0];
 
   const drop = (old: Side[]) => {
     for (const side of old) {
@@ -142,6 +186,9 @@ export function createGpu(canvas: HTMLCanvasElement) {
       gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, true, HOME_BYTES, 8);
       gl.enableVertexAttribArray(3);
       gl.vertexAttribPointer(3, 4, gl.UNSIGNED_BYTE, true, HOME_BYTES, 12);
+      gl.bindBuffer(gl.ARRAY_BUFFER, starts);
+      gl.enableVertexAttribArray(4);
+      gl.vertexAttribPointer(4, 2, gl.FLOAT, false, STATE_BYTES, 0);
       gl.bindVertexArray(null);
       const writes = gl.createTransformFeedback();
       gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, writes);
@@ -158,6 +205,8 @@ export function createGpu(canvas: HTMLCanvasElement) {
       gl.copyBufferSubData(gl.COPY_READ_BUFFER, gl.ARRAY_BUFFER, 0, 0, room * STATE_BYTES);
       gl.bindBuffer(gl.COPY_READ_BUFFER, null);
     }
+    gl.bindBuffer(gl.ARRAY_BUFFER, starts);
+    gl.bufferData(gl.ARRAY_BUFFER, size * STATE_BYTES, gl.DYNAMIC_COPY);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     drop(sides);
     sides = next;
@@ -165,22 +214,43 @@ export function createGpu(canvas: HTMLCanvasElement) {
     room = size;
   };
 
+  /** Remembers where the dots are now. */
+  const mark = () => {
+    if (!sides[now]) return;
+    gl.bindBuffer(gl.COPY_READ_BUFFER, sides[now]!.state);
+    gl.bindBuffer(gl.COPY_WRITE_BUFFER, starts);
+    gl.copyBufferSubData(gl.COPY_READ_BUFFER, gl.COPY_WRITE_BUFFER, 0, 0, room * STATE_BYTES);
+    gl.bindBuffer(gl.COPY_READ_BUFFER, null);
+    gl.bindBuffer(gl.COPY_WRITE_BUFFER, null);
+    shifted = [0, 0];
+  };
+
   return {
-    /** Swaps in a new force, or says what is wrong with it and keeps the old one. */
-    force(code: string, declarations: string): Problem | null {
-      const made = build(before(declarations) + code + AFTER, NOTHING, "df_next");
-      if (typeof made === "string") {
-        const found = /ERROR:\s*\d+:(\d+):\s*([^\n]*)/.exec(made);
-        const last = code.split("\n").length;
-        return { line: found ? Math.min(last, Math.max(1, Number(found[1]))) : 0, message: (found?.[2] ?? made).trim() };
+    /** Swaps in a new force and a new look, or says what is wrong with one of them and keeps both old ones. */
+    code(force: string, look: string, declarations: string): Problem | null {
+      const sources = { force: before(declarations) + force + AFTER, look: drawOf(declarations, look) };
+      const move = sources.force === running.force ? moving! : build(sources.force, NOTHING, "df_next");
+      if (typeof move === "string") return problemOf(move, force, "force");
+      const draw = sources.look === running.look ? drawing! : build(sources.look, DISC);
+      if (typeof draw === "string") {
+        if (move !== moving) gl.deleteProgram(move as WebGLProgram);
+        return problemOf(draw, look, "look");
       }
-      if (moving) gl.deleteProgram(moving);
-      moving = made;
-      places.clear();
+      if (move !== moving) {
+        if (moving) gl.deleteProgram(moving.program);
+        moving = kit(move as WebGLProgram);
+      }
+      if (draw !== drawing) {
+        gl.deleteProgram(drawing!.program);
+        drawing = kit(draw as WebGLProgram);
+      }
+      Object.assign(running, sources);
       return null;
     },
-    /** Gives every dot its home. Dots that are new start somewhere on the canvas, or at home when `still`. */
-    /** New dots split off from those of `before`, or come from all over the canvas when there are none. */
+    /**
+     * Gives every dot its home. When `still` they are put there at once.
+     * New dots split off from those of `before`, or come from all over the canvas when there are none.
+     */
     homes(next: Homes, before: Homes | null, width: number, height: number, still: boolean) {
       // Dots that are already there go from the colour they have to the new one.
       const all = new Uint32Array(next.data);
@@ -216,21 +286,21 @@ export function createGpu(canvas: HTMLCanvasElement) {
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, fresh);
         gl.bindBuffer(gl.ARRAY_BUFFER, null);
       }
+      mark();
     },
-    move(width: number, height: number, pointer: readonly [number, number], time: number, dt: number, uniforms: Uniforms) {
+    /** Moves the dots by one step, and besides that by `shift`, in pixels. */
+    move(width: number, height: number, pointer: readonly [number, number], time: number, since: number, dt: number, uniforms: Uniforms, shift: readonly [number, number] = [0, 0]) {
       if (!moving || !count) return;
-      gl.useProgram(moving);
+      const { program, at, give } = moving;
+      gl.useProgram(program);
       gl.uniform2f(at("resolution"), width, height);
       gl.uniform2f(at("df_pointer"), pointer[0], pointer[1]);
+      gl.uniform2f(at("df_shift"), shift[0], shift[1]);
+      gl.uniform2f(at("df_shifted"), shifted[0], shifted[1]);
       gl.uniform1f(at("df_time"), time);
+      gl.uniform1f(at("since"), since);
       gl.uniform1f(at("df_dt"), dt);
-      for (const name in uniforms) {
-        const value = uniforms[name]!;
-        if (typeof value === "number") gl.uniform1f(at(name), value);
-        else if (value.length === 2) gl.uniform2fv(at(name), value as number[]);
-        else if (value.length === 3) gl.uniform3fv(at(name), value as number[]);
-        else gl.uniform4fv(at(name), value as number[]);
-      }
+      give(uniforms);
       gl.bindVertexArray(sides[now]!.reads);
       gl.enable(gl.RASTERIZER_DISCARD);
       gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, sides[1 - now]!.writes);
@@ -241,20 +311,26 @@ export function createGpu(canvas: HTMLCanvasElement) {
       gl.disable(gl.RASTERIZER_DISCARD);
       gl.bindVertexArray(null);
       now = 1 - now;
+      shifted = [shifted[0] + shift[0], shifted[1] + shift[1]];
     },
     /** `fade` goes from 0, the colours and the size before the last change, to 1, the new ones. */
-    draw(width: number, height: number, ratio: number, fade: number) {
+    draw(width: number, height: number, ratio: number, fade: number, time: number, since: number, uniforms: Uniforms) {
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
-      if (!count) return;
+      if (!count || !drawing) return;
+      const { program, at, give } = drawing;
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      gl.useProgram(drawing);
-      gl.uniform2f(look.screen, width, height);
+      gl.useProgram(program);
+      gl.uniform2f(at("resolution"), width, height);
       shown = radiusBefore + (radius - radiusBefore) * fade;
-      gl.uniform1f(look.radius, shown * ratio);
-      gl.uniform1f(look.fade, fade);
+      gl.uniform1f(at("df_radius"), shown);
+      gl.uniform1f(at("df_ratio"), ratio);
+      gl.uniform1f(at("df_fade"), fade);
+      gl.uniform1f(at("df_time"), time);
+      gl.uniform1f(at("since"), since);
+      give(uniforms);
       gl.bindVertexArray(sides[now]!.reads);
       gl.drawArrays(gl.POINTS, 0, count);
       gl.bindVertexArray(null);
@@ -265,9 +341,10 @@ export function createGpu(canvas: HTMLCanvasElement) {
       sides = [];
       count = room = 0;
       gl.deleteBuffer(homes);
-      gl.deleteProgram(drawing);
-      if (moving) gl.deleteProgram(moving);
-      moving = null;
+      gl.deleteBuffer(starts);
+      if (drawing) gl.deleteProgram(drawing.program);
+      if (moving) gl.deleteProgram(moving.program);
+      drawing = moving = null;
       gl.clear(gl.COLOR_BUFFER_BIT);
     },
   };

@@ -1,6 +1,11 @@
 /** Draws the shape on a 2D canvas, in CSS pixels. Whatever is at least half opaque becomes dots, in the colour it has. */
 export type Draw = (context: CanvasRenderingContext2D, width: number, height: number) => void;
 
+/** One dot of a shape you work out yourself: its home in CSS pixels, and its colour as red, green, blue and alpha from 0 to 1. */
+export type Place = { x: number; y: number; color?: readonly [number, number, number, number?] };
+/** A home for every dot, in your order: the same position in two shapes is the same dot. `size` is the diameter in CSS pixels. */
+export type Places = { places: readonly Place[]; size: number };
+
 export type Align = "left" | "center" | "right";
 export type TextStyle = { color: string; font: string; weight: number | string; align: Align; lineHeight: number };
 
@@ -83,9 +88,23 @@ export function homesOf(draw: Draw, width: number, height: number, count: number
     }
     places[i * 4] = x;
     places[i * 4 + 1] = y;
-    tints[i * 4 + 2] = tints[i * 4 + 3] = colors[Math.floor(y) * width + Math.floor(x)]!;
+    tints[i * 4 + 2] = tints[i * 4 + 3] = (colors[Math.floor(y) * width + Math.floor(x)]! | 0xff000000) >>> 0;
   }
   return { data, count, radius: Math.max(0.35, step * 0.42) * dotSize };
+}
+
+/** The homes someone else has worked out, as they are. */
+export function homesAt({ places, size }: Places): Homes | null {
+  if (!places.length) return null;
+  const data = new ArrayBuffer(places.length * HOME_BYTES);
+  const spots = new Float32Array(data);
+  const bytes = new Uint8ClampedArray(data);
+  places.forEach(({ x, y, color = [0, 0, 0] }, i) => {
+    spots[i * 4] = x;
+    spots[i * 4 + 1] = y;
+    for (let k = 0; k < 4; k++) bytes[i * HOME_BYTES + 8 + k] = bytes[i * HOME_BYTES + 12 + k] = (color[k] ?? 1) * 255;
+  });
+  return { data, count: places.length, radius: size / 2 };
 }
 
 /** With more dots than this, sorting them would hold up the page. */

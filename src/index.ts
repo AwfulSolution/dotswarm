@@ -1,20 +1,22 @@
 import { defaults, known } from "./defaults.js";
 import { forces } from "./forces.js";
 import { createGpu, declarationsOf, type Gpu, type Problem, type Uniforms } from "./gpu.js";
-import { homesOf, inOrder, textShape, type Align, type Draw, type Homes } from "./shape.js";
+import { homesAt, homesOf, inOrder, textShape, type Align, type Draw, type Homes, type Place, type Places } from "./shape.js";
 
 export { forces };
-export type { Align, Draw, Problem, Uniforms };
+export type { Align, Draw, Place, Places, Problem, Uniforms };
 
 /** What can be changed at any time with `dots.set()`. */
 export type DotsSettings = {
-  /** What the dots form: text, with \n between its lines, or a function that draws on a 2D canvas. */
-  shape: string | Draw;
+  /** What the dots form: text, with \n between its lines, a function that draws on a 2D canvas, or a place for every dot. */
+  shape: string | Draw | Places;
   /** How many dots, from 1 to 4,000,000. Default 9000. */
   count?: number;
   /** GLSL code of `vec2 force(vec2 pos, vec2 vel, vec2 home, vec2 pointer, float seed, float time)`. Default `forces.push`. */
   force?: string;
-  /** Your own values for the force, declared there for you. `set()` adds to those that are already there. */
+  /** GLSL code of `void look(inout vec4 color, inout float size, vec2 pos, float seed, float time)`, to change how a dot is drawn. Default none. */
+  look?: string;
+  /** Your own values for the force and the look, declared there for you. `set()` adds to those that are already there. */
   uniforms?: Uniforms;
   /** Size of the dots, relative to the size that just keeps them apart. Default 1. */
   dotSize?: number;
@@ -35,15 +37,19 @@ export type DotsOptions = DotsSettings & {
   pointerTarget?: HTMLElement | Window | "window" | null;
   /** Upper limit for the pixel ratio of the canvas. Default 2. */
   maxPixelRatio?: number;
-  /** Called when a force doesn't compile, and when the browser takes the graphics card away for good. */
+  /** Called when a force or a look doesn't compile, and when the browser takes the graphics card away for good. */
   onProblem?: (problem: Problem) => void;
 };
 
 export type Dots = {
-  /** Changes some settings and keeps the rest. Returns what is wrong with a new force, or null. A bad force is not used; the last good one keeps running. */
+  /** Changes some settings and keeps the rest. Returns what is wrong with a new force or look, or null. A bad one is not used; the last good one keeps running. */
   set(settings: Partial<DotsSettings>): Problem | null;
   /** Puts the pointer somewhere, in CSS pixels from the canvas's top left. Without arguments it is gone. */
   point(x?: number, y?: number): void;
+  /** Puts every dot in its place at once, without the journey. */
+  settle(): void;
+  /** Moves every dot at once, in CSS pixels, but not the shape. For when the canvas itself has moved and the dots should seem to stay. */
+  shift(x: number, y: number): void;
   /** Frames per second and milliseconds of JavaScript per frame over the last half second. Zeros while nothing moves. */
   readonly stats: { readonly fps: number; readonly ms: number };
   /** Stops everything and frees the memory. The canvas can be used again. */
@@ -85,11 +91,13 @@ export function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dot
   let frames = 0;
   let spent = 0;
 
-  const compile = (force: string, declared: string) => {
-    const problem = gpu ? gpu.force(force, declared) : null;
+  const compile = (force: string, look: string, declared: string) => {
+    const problem = gpu ? gpu.code(force, look, declared) : null;
     if (problem) onProblem?.(problem);
     return problem;
   };
+
+  const draw = () => gpu?.draw(width, height, ratio, request ? Math.min(1, (time - changed) / FADE) : 1, time, time - changed, now.uniforms);
 
   const reshape = async () => {
     const mine = ++turn;
@@ -97,12 +105,14 @@ export function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dot
     if (typeof shape === "string") await document.fonts.load(`${weight} 40px ${font}`, shape).catch(() => {});
     if (gone || mine !== turn || !gpu || !width || !height) return;
     const count = Math.min(4_000_000, Math.max(1, Math.round(now.count) || 1));
-    const fresh = homesOf(typeof shape === "string" ? textShape(shape, now) : shape, width, height, count, now.dotSize);
-    const homes = fresh && places ? inOrder(places, fresh) : fresh;
+    const own = typeof shape === "object";
+    const fresh = own ? homesAt(shape) : homesOf(typeof shape === "string" ? textShape(shape, now) : shape, width, height, count, now.dotSize);
+    // Whoever hands out the places also says which dot goes where.
+    const homes = fresh && places && !own ? inOrder(places, fresh) : fresh;
     gpu.homes(homes ?? { data: new ArrayBuffer(0), count: 0, radius: 1 }, places, width, height, calm.matches);
     places = homes;
     changed = time;
-    if (!request) gpu.draw(width, height, ratio, 1);
+    if (!request) draw();
   };
 
   const frame = (at: number) => {
@@ -111,8 +121,8 @@ export function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dot
     last = at;
     time += dt;
     const start = performance.now();
-    gpu!.move(width, height, pointer, time, dt, now.uniforms);
-    gpu!.draw(width, height, ratio, Math.min(1, (time - changed) / FADE));
+    gpu!.move(width, height, pointer, time, time - changed, dt, now.uniforms);
+    draw();
     spent += performance.now() - start;
     frames++;
     if (!since) since = at;
@@ -142,6 +152,8 @@ export function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dot
     if (canvas.clientWidth !== w) canvas.style.width = `${w}px`;
     if (canvas.clientHeight !== h) canvas.style.height = `${h}px`;
     void reshape();
+    // The canvas has just been emptied, and the next frame may come too late.
+    draw();
   };
 
   const follow = (event: Event) => {
@@ -175,7 +187,7 @@ export function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dot
   const regain = () => {
     gpu = createGpu(canvas);
     if (!gpu) return;
-    compile(now.force, declarations);
+    compile(now.force, now.look, declarations);
     settle();
   };
 
@@ -203,20 +215,35 @@ export function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dot
       if (next.uniforms) next.uniforms = { ...now.uniforms, ...next.uniforms };
       const declared = next.uniforms ? declarationsOf(next.uniforms) : declarations;
       let problem: Problem | null = null;
-      if ((next.force !== undefined && next.force !== now.force) || declared !== declarations) {
-        problem = compile(next.force ?? now.force, declared);
-        // The old force was compiled with the old uniforms, so the two stay together.
+      const { force = now.force, look = now.look } = next;
+      if (force !== now.force || look !== now.look || declared !== declarations) {
+        problem = compile(force, look, declared);
+        // The old code was compiled with the old uniforms, so the two stay together.
         if (problem) {
           delete next.force;
+          delete next.look;
           delete next.uniforms;
         } else declarations = declared;
       }
       Object.assign(now, next);
       if (["shape", "count", "dotSize", "color", "font", "weight", "align", "lineHeight"].some((key) => key in next)) void reshape();
+      // Nothing else would show the change while the dots stand still.
+      else if (!request) draw();
       return problem;
     },
     point(x, y) {
       pointer = x === undefined || y === undefined ? AWAY : [x, y];
+    },
+    settle() {
+      if (!gpu || !places) return;
+      gpu.homes(places, places, width, height, true);
+      changed = time - FADE;
+      draw();
+    },
+    shift(x, y) {
+      if (!gpu || (!x && !y)) return;
+      gpu.move(width, height, pointer, time, time - changed, 0, now.uniforms, [x, y]);
+      if (!request) draw();
     },
     stats,
     destroy() {
@@ -232,9 +259,10 @@ export function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dot
   };
 
   // If the first force is broken, the default one runs instead.
-  if (compile(now.force, declarations)) {
+  if (compile(now.force, now.look, declarations)) {
     now.force = defaults.force;
-    gpu.force(now.force, declarations);
+    now.look = defaults.look;
+    gpu.code(now.force, now.look, declarations);
   }
   for (const [from, name, run] of on) from.addEventListener(name, run);
   fit();
