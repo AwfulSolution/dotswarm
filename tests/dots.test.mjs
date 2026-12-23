@@ -367,6 +367,18 @@ test("the demo page works", async () => {
   await page.fill("#force", (await page.inputValue("#force")).replace("return", "retrn"));
   await page.waitForFunction(() => /^Line \d+: .*retrn/.test(document.getElementById("result").textContent));
   await page.click("text=Heart");
+  for (const name of ["Galaxy", "Planet", "Ring"]) {
+    await page.click(`#scenes >> text=${name}`);
+    assert.equal(await page.textContent("#result"), "", name);
+  }
+  // Smoke is a million dots, too many here without a graphics card. Its force has to compile all the same.
+  const problem = await page.evaluate(async () => {
+    const { createDots } = await import("../dist/index.js");
+    const { scenes } = await import("./scenes.js");
+    const canvas = document.body.appendChild(document.createElement("canvas"));
+    return createDots(canvas, { shape: "a" }).set({ force: scenes("monospace", true).Smoke.force });
+  });
+  assert.equal(problem, null);
   assert.deepEqual(errors, []);
   await page.close();
 });

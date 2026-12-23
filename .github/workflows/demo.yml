@@ -1,0 +1,41 @@
+name: Demo
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  deploy:
+    # Forks don't have the page.
+    if: github.repository == 'BrogrammerSimpletons/dotswarm'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      # The demo reads ../dist, so both keep their places. The front page leads to the demo.
+      - run: |
+          mkdir site
+          cp -r demo dist site/
+          rm site/demo/serve.mjs
+          echo '<!doctype html><meta charset="utf-8"><title>dotswarm</title><link rel="canonical" href="demo/"><meta http-equiv="refresh" content="0; url=demo/"><a href="demo/">dotswarm demo</a>' > site/index.html
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: pages
+        uses: actions/deploy-pages@v4

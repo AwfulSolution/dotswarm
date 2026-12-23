@@ -3,12 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>dotswarm demo</title>
+<title>dotswarm: text and drawings made of dots</title>
+<meta name="description" content="Try dotswarm: up to millions of dots on the graphics card, moved by one GLSL function that you can change right here.">
+<meta property="og:title" content="dotswarm">
+<meta property="og:description" content="Text and drawings made of dots, moved by one function you write.">
+<meta property="og:image" content="https://raw.githubusercontent.com/BrogrammerSimpletons/dotswarm/main/docs/dotswarm.webp">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23101113'/%3E%3Cg fill='%23a3e635'%3E%3Ccircle cx='5' cy='5' r='1.7'/%3E%3Ccircle cx='11' cy='5' r='1.7'/%3E%3Ccircle cx='5' cy='11' r='1.7'/%3E%3Ccircle cx='11' cy='11' r='1.7'/%3E%3C/g%3E%3C/svg%3E">
 <link rel="stylesheet" href="./demo.css">
 </head>
 <body>
 <main>
   <section class="stage">
+    <div id="scenes" class="choices" role="group" aria-label="Scenes"></div>
     <canvas id="stage" role="img" aria-label="Dots that form the text you write"></canvas>
     <p id="none" hidden>This browser can't run WebGL 2, so there are no dots here. Try a current version of Chrome, Firefox, or Safari.</p>
     <div class="controls">
@@ -26,6 +32,7 @@
     </div>
     <p id="result" role="status"></p>
     <div id="shapes" class="choices" role="group" aria-label="Drawings"><span>Or a drawing:</span></div>
+    <p class="links"><code>npm install dotswarm</code> <a href="https://github.com/BrogrammerSimpletons/dotswarm">Code and guide on GitHub</a> <a href="https://www.npmjs.com/package/dotswarm">npm</a></p>
   </section>
 </main>
 <script type="module" src="./demo.js"></script>

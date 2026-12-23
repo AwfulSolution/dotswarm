@@ -175,7 +175,7 @@ vec2 force(vec2 pos, vec2 vel, vec2 home, vec2 pointer, float seed, float time) 
 addEventListener("scroll", () => dots.set({ uniforms: { strength: Math.min(1, scrollY / 600) } }), { passive: true });
 ```
 
-More forces to learn from (a spiral galaxy, smoke): https://github.com/BrogrammerSimpletons/dotswarm/blob/main/docs/picture.mjs
+More forces to learn from (a turning 3D ring, a spiral galaxy, smoke): https://github.com/BrogrammerSimpletons/dotswarm/blob/main/demo/scenes.js. They run at https://brogrammersimpletons.github.io/dotswarm/
 
 When `count` grows, the new dots split off from the shape that is there.
 

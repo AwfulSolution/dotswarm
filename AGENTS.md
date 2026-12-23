@@ -15,6 +15,7 @@ To use the library in another project, read [llms.txt](./llms.txt). This file is
 - `src/shape.ts`: from a text or drawing to a home for every dot. Pure 2D canvas, no WebGL. `inOrder()` decides which dot goes where when the shape changes.
 - `src/forces.ts`: the ready-made forces.
 - `src/defaults.ts`: the default settings, shared by `index.ts` and `react.ts`.
+- `demo/scenes.js`: the scenes of the demo page. `.github/workflows/demo.yml` puts the page online after every push to `main`.
 - `src/react.ts`: the `<Dots>` component, exported as `dotswarm/react`. The only file that may import React.
 
 ## How a frame works
