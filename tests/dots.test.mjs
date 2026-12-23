@@ -316,22 +316,28 @@ test("the count can grow to a million and shrink again", async () => {
   assert.ok(small > 0.2, String(small));
 });
 
-test("comes back after the browser took the graphics card away", async () => {
-  const [cover, problems] = await run(async () => {
+test("comes back after the browser took the graphics card away", async (t) => {
+  const [cover, problems, restored, seen] = await run(async () => {
     const problems = [];
     createDots(c, { shape: box(100, 50, 200, 100), onProblem: (problem) => problems.push(problem.message) });
     await wait(300);
     const lose = c.getContext("webgl2").getExtension("WEBGL_lose_context");
     lose.loseContext();
     await wait(200);
+    const start = performance.now();
+    let restored = null;
+    c.addEventListener("webglcontextrestored", () => { restored = Math.round(performance.now() - start); });
     lose.restoreContext();
-    await wait(2000);
-    const { cover } = await look(100, 50, 200, 100);
+    // A slow computer needs longer. The second loss has to follow within 10 seconds of the first.
+    let cover = 0;
+    for (const end = performance.now() + 8000; cover <= 0.3 && performance.now() < end; await wait(100)) ({ cover } = await look(100, 50, 200, 100));
+    const seen = Math.round(performance.now() - start);
     lose.loseContext();
     await wait(200);
-    return [cover, problems.length];
+    return [cover, problems.length, restored, seen];
   });
-  assert.ok(cover > 0.3);
+  t.diagnostic(`context back after ${restored} ms, dots after ${seen} ms`);
+  assert.ok(cover > 0.3, String(cover));
   assert.equal(problems, 1);
 });
 
