@@ -156,8 +156,10 @@ npx playwright install chromium     # once, for the tests
 npm test
 ```
 
-## Who made it
+## Where it comes from
 
-dotforce is an open source project of [brogrammers_](https://brogrammers.lol), written by [@AwfulSolution](https://github.com/AwfulSolution). MIT licence.
+We built dotforce for the website of our team, [brogrammers_](https://brogrammers.lol), and then decided to open source it. It is written by [@AwfulSolution](https://github.com/AwfulSolution).
 
 Its home is [BrogrammerSimpletons/dotforce](https://github.com/BrogrammerSimpletons/dotforce). Please open issues and pull requests there.
+
+MIT licence.
