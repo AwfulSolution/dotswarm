@@ -1,10 +1,10 @@
 # dotswarm
 
-Text and drawings made of dots, moved by one function you write.
+Particle text and particle drawings for the web, on WebGL 2 and with a React component. Every dot is moved by one function you write.
 
-![1,500 dots form the word dotswarm, become a spiral galaxy of 20,000, then a planet with rings, then the number 1,000,000 made of a million dots, which blows away like smoke](./docs/dotswarm.webp)
+![1,500 dots form the word dotswarm, become a spiral galaxy of 20,000, then a planet with rings, then the number 1,000,000 made of a million dots, which blows away like smoke](https://raw.githubusercontent.com/BrogrammerSimpletons/dotswarm/main/docs/dotswarm.webp)
 
-The code under each scene is all it takes to start it. The forces and drawings are in [`docs/picture.mjs`](./docs/picture.mjs).
+The code under each scene is all it takes to start it. The forces and drawings are in [`docs/picture.mjs`](https://github.com/BrogrammerSimpletons/dotswarm/blob/main/docs/picture.mjs).
 
 You give it a word or a drawing. It fills the shape with dots and calls your function once per dot, every frame, on the graphics card. Your function returns an acceleration, and that is all you write.
 
@@ -16,7 +16,16 @@ You give it a word or a drawing. It fills the shape with dots and calls your fun
 ## Install
 
 ```sh
-npm install github:BrogrammerSimpletons/dotswarm
+npm install dotswarm
+```
+
+Or without installing anything, in a plain HTML page:
+
+```html
+<script type="module">
+  import { createDots } from "https://cdn.jsdelivr.net/npm/dotswarm@0.3/dist/index.js";
+  createDots(document.getElementById("hello"), { shape: "hello" });
+</script>
 ```
 
 ## Use
@@ -154,11 +163,11 @@ It needs React 18 or newer, and works in Next.js as it is. Pass only text shapes
 
 ## For AI assistants
 
-[`llms.txt`](./llms.txt) has the whole API, the rules, and ready recipes in one file. It also comes with the package, at `node_modules/dotswarm/llms.txt`. Point your assistant to it:
+[`llms.txt`](https://github.com/BrogrammerSimpletons/dotswarm/blob/main/llms.txt) has the whole API, the rules, and ready recipes in one file. It also comes with the package, at `node_modules/dotswarm/llms.txt`. Point your assistant to it:
 
 > Read node_modules/dotswarm/llms.txt, then add a heading made of dots to my page.
 
-[`AGENTS.md`](./AGENTS.md) is for assistants that work on this repository.
+[`AGENTS.md`](https://github.com/BrogrammerSimpletons/dotswarm/blob/main/AGENTS.md) is for assistants that work on this repository.
 
 ## Work on it
 
