@@ -1,0 +1,28 @@
+# Every release also goes to GitHub Packages, where a package needs the owner's name in front of its own.
+# This is what the "Packages" of the repository and the organization show. Everyone installs `dotswarm` from npm.
+name: GitHub Packages
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  publish:
+    # Forks don't have the package.
+    if: github.repository == 'BrogrammerSimpletons/dotswarm'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://npm.pkg.github.com
+          scope: "@brogrammersimpletons"
+      - run: npm ci
+      - run: npm pkg set name=@brogrammersimpletons/dotswarm
+      - run: npm publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

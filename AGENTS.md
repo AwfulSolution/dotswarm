@@ -17,12 +17,13 @@ To use the library in another project, read [llms.txt](./llms.txt). This file is
 - `src/travels.ts`: the ready-made ways from one shape to the next.
 - `src/defaults.ts`: the default settings, shared by `index.ts` and `react.ts`.
 - `demo/scenes.js`: the scenes of the demo page. `.github/workflows/demo.yml` puts the page online after every push to `main`.
+- `.github/workflows/packages.yml`: puts every GitHub release on GitHub Packages as `@brogrammersimpletons/dotswarm`. npm gets its version by hand, with `npm publish`, before the release is made.
 - `src/crowd.ts` and `src/painter.ts`: the entry `dotswarm/crowd`, dots moved by JavaScript. They share nothing with the files above.
 - `src/react.ts`: the `<Dots>` component, exported as `dotswarm/react`. The only file that may import React.
 
 ## How a frame works
 
-Each dot has a state (`x, y, vx, vy` as floats) and a home (`x, y` as floats, then its colour and the colour before that, four bytes each). `move()` runs a vertex shader with the visitor's force over the state buffer and writes the result into a second one, and the two swap. While a travel is on (`Trip`), the shader first asks it where a dot should be, and only a dot that is home gets the force. `draw()` draws the newer one as points. Dots are never read back to JavaScript.
+Each dot has a state (`x, y, vx, vy` as floats) and a home (`x, y` as floats, then its colour in four bytes). `move()` runs a vertex shader with the visitor's force over the state buffer and writes the result into a second one, and the two swap. While a travel is on (`Trip`), the shader first asks it where a dot should be, and only a dot that is home gets the force. `draw()` draws the newer one as points. When the shape or the look changes, `catchLooks()` keeps the colour and size every dot was last drawn with, and `draw()` goes from there to the new ones. Dots that are left over stay until the change is over (`trim()`). Dots are never read back to JavaScript.
 
 ## Keep it this way
 
