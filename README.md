@@ -263,6 +263,8 @@ import { Dots } from "dotswarm/react";
 </div>
 ```
 
+[Set up your own text and copy the component](https://brogrammers.lol/en/dotswarm/react), with examples for headings in Next.js, changing words, and your own font.
+
 `<Dots>` takes every option below as a prop, and the dots move when a prop changes. It fills its parent, so give the parent a height, or pass `className` or `style`. It cleans up after itself, and text shapes get their `aria-label` on their own.
 
 - `fallback` is shown where WebGL 2 is missing.
