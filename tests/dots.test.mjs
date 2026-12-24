@@ -646,6 +646,7 @@ const timed = (inside, given, options) => run(`(async (given) => {
   window.frame = () => new Promise(real);
   window.pass = async (seconds) => {
     await frame(); await frame(); // new shapes wait for fonts
+    for (let i = 0; i < 100 && !waiting.size; i++) await frame(); // the loop only starts once the browser says the canvas can be seen
     for (let i = Math.round(seconds * 60); i > 0; i--) { clock += 1000 / 60; const now = [...waiting.values()]; waiting.clear(); for (const callback of now) callback(clock); }
   };
   // The picture is only there until the next real frame, so it is drawn and read in one go.
