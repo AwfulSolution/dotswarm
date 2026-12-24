@@ -60,7 +60,7 @@ test("text can have several lines", async () => {
 test("dots keep their side when the shape changes", async () => {
   const [moved, grown] = await run(async () => {
     const { homesOf, inOrder } = await import("../dist/shape.js");
-    const at = ({ data }, i) => [...new Float32Array(data, i * 16, 2)];
+    const at = ({ data }, i) => [...new Float32Array(data, i * 12, 2)];
     const wide = homesOf(box(0, 80, 400, 40), 400, 200, 500, 1);
     const tall = homesOf(box(180, 0, 40, 200), 400, 200, 500, 1);
     const more = homesOf(box(180, 0, 40, 200), 400, 200, 900, 1);
@@ -202,7 +202,7 @@ test("a new text moves the dots there", async () => {
     await wait(2000);
     const before = await look(0, 0, 400, 200);
     dots.set({ shape: "" });
-    await wait(200);
+    await wait(1200);
     const blank = await look(0, 0, 400, 200);
     dots.set({ shape: "سلام" });
     await wait(2000);
@@ -650,12 +650,15 @@ const timed = (inside, given, options) => run(`(async (given) => {
     for (let i = Math.round(seconds * 60); i > 0; i--) { clock += 1000 / 60; const now = [...waiting.values()]; waiting.clear(); for (const callback of now) callback(clock); }
   };
   // The picture is only there until the next real frame, so it is drawn and read in one go.
-  window.now = (x, y, w, h) => {
+  window.shot = (x, y, w, h) => {
     dots.set({ uniforms: {} });
     const copy = Object.assign(document.createElement("canvas"), { width: 400, height: 200 }).getContext("2d");
     clock += 0.001; const now = [...waiting.values()]; waiting.clear(); for (const callback of now) callback(clock);
     copy.drawImage(c, 0, 0, 400, 200);
-    const { data } = copy.getImageData(x, y, w, h);
+    return copy.getImageData(x, y, w, h);
+  };
+  window.now = (x, y, w, h) => {
+    const { data } = shot(x, y, w, h);
     let sum = 0; for (let i = 3; i < data.length; i += 4) sum += data[i];
     return sum / 255 / (w * h);
   };
@@ -797,7 +800,7 @@ test("a canvas of another size is no reason to travel", async () => {
 test("a loose travel lets paths cross, and every home still gets its dot", async () => {
   const [tidy, loose] = await run(async () => {
     const { homesOf, inOrder } = await import("../dist/shape.js");
-    const at = ({ data }, i) => [...new Float32Array(data, i * 16, 2)];
+    const at = ({ data }, i) => [...new Float32Array(data, i * 12, 2)];
     const one = homesOf(box(0, 0, 400, 200), 400, 200, 800, 1), two = homesOf(box(0, 0, 400, 200), 400, 200, 800, 1);
     const sorted = (homes) => Array.from({ length: homes.count }, (_, i) => at(homes, i).join()).sort().join(" ");
     return [0, 0.55].map((loose) => {
@@ -809,6 +812,77 @@ test("a loose travel lets paths cross, and every home still gets its dot", async
   });
   assert.ok(tidy.far < 12 && tidy.same, JSON.stringify(tidy));
   assert.ok(loose.far > 40 && loose.far < 160 && loose.same, JSON.stringify(loose));
+});
+
+test("dots that are left over shrink on their way, and nothing jumps", async () => {
+  const [before, first, half, end, gone] = await timed(async () => {
+    window.dots = createDots(c, { shape: box(100, 50, 200, 100), count: 6000, travel: travels.flight });
+    await pass(3);
+    const before = now(100, 50, 200, 100);
+    dots.set({ shape: box(150, 50, 100, 100), count: 600 });
+    await pass(1 / 60);
+    const first = now(100, 50, 200, 100);
+    await pass(0.8);
+    const half = now(0, 0, 400, 200);
+    await pass(2);
+    return [before, first, half, now(150, 50, 100, 100), now(0, 0, 140, 200)];
+  });
+  assert.ok(Math.abs(first - before) < before * 0.03, `${before} ${first}`);
+  assert.ok(half > 0.05, `${half}`);
+  assert.ok(end > 0.5 && gone === 0, `${end} ${gone}`);
+});
+
+test("dots that come back do not show where they were long ago", async () => {
+  const [ghost, there] = await timed(async () => {
+    window.dots = createDots(c, { shape: box(0, 0, 80, 80), count: 4000 });
+    await pass(3);
+    dots.set({ shape: box(300, 100, 80, 80), count: 500 });
+    await pass(3);
+    dots.set({ shape: box(300, 20, 80, 80), count: 4000 });
+    const ghosts = [];
+    for (let i = 0; i < 30; i++) { await pass(1 / 30); ghosts.push(now(0, 0, 200, 200)); }
+    await pass(2);
+    return [Math.max(...ghosts), now(300, 20, 80, 80)];
+  });
+  assert.equal(ghost, 0);
+  assert.ok(there > 0.5, `${there}`);
+});
+
+test("new dots set out from where the old ones are, not from where they belong", async () => {
+  const [away, home] = await timed(async () => {
+    const force = "vec2 force(vec2 pos, vec2 vel, vec2 home, vec2 pointer, float seed, float time) { return (home + vec2(200.0, 0.0) - pos) * 40.0 - vel * 12.0; }";
+    window.dots = createDots(c, { shape: box(20, 50, 100, 100), count: 500, force });
+    await pass(4);
+    dots.set({ count: 5000 });
+    let home = 0;
+    for (let i = 0; i < 30; i++) { await pass(1 / 30); home = Math.max(home, now(0, 0, 150, 200)); }
+    return [now(220, 50, 100, 100), home];
+  });
+  assert.ok(away > 0.4 && home === 0, `${away} ${home}`);
+});
+
+test("a journey says how far a dot is with its colour, and a new look comes in the same way", async () => {
+  const [waiting, there, looked, after] = await timed(async () => {
+    const tint = () => { const { data } = shot(180, 80, 40, 40); const sum = [0, 0, 0, 0]; data.forEach((v, i) => (sum[i % 4] += v / (data.length / 4))); return sum.map(Math.round); };
+    const travel = "vec3 travel(vec2 from, vec2 home, float seed, float since) { along = step(1.5, since); return vec3(home, 1.0); }";
+    window.dots = createDots(c, { shape: box(150, 50, 100, 100, "#f00"), count: 3000, dotSize: 2, travel });
+    await pass(4);
+    dots.set({ shape: box(150, 50, 100, 100, "#00f") });
+    await pass(1.3);
+    const waiting = tint();
+    await pass(1);
+    const there = tint();
+    await pass(5);
+    dots.set({ look: "void look(inout vec4 color, inout float size, vec2 pos, float seed, float time) { color.rgb = vec3(0.0, 1.0, 0.0); }" });
+    await pass(1 / 60);
+    const looked = tint();
+    await pass(1);
+    return [waiting, there, looked, tint()];
+  });
+  assert.ok(waiting[0] > 240 && waiting[2] < 10, `${waiting}`);
+  assert.ok(there[2] > 240 && there[0] < 10, `${there}`);
+  assert.ok(looked[2] > 220 && looked[1] < 30, `${looked}`);
+  assert.ok(after[1] > 240 && after[2] < 10, `${after}`);
 });
 
 test("the count can grow to a million and shrink again", async () => {

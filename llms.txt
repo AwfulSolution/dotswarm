@@ -5,7 +5,7 @@
 Use it for: text made of particles, a logo or drawing made of particles, shapes that morph into each other, an animated hero heading, dots that react to the mouse, particle effects with up to millions of dots.
 
 Install: `npm install dotswarm`, or with Bun `bun add dotswarm`
-Without a bundler: `import { createDots } from "https://cdn.jsdelivr.net/npm/dotswarm@0.6/dist/index.js";`
+Without a bundler: `import { createDots } from "https://cdn.jsdelivr.net/npm/dotswarm@0.7/dist/index.js";`
 Import: `import { createDots, forces, travels } from "dotswarm";` (these three are the only runtime exports)
 React: `import { Dots } from "dotswarm/react";` (see Recipes)
 
@@ -110,19 +110,21 @@ dots.set({ shape: "next" });
 dots.set({ shape: "last", travel: travels.wave }); // or together with a change
 ```
 
-- `flight`: the shape comes loose, dots stray at random on crossing paths, and settle gently (1.7 s). `wave`: a line passes from left to right (1.5 s). `ring`: spreads from where the visitor pressed less than a second ago, otherwise from the middle (at most 1.8 s). `flip`: turns over like a ribbon (1.5 s). `line`: closes to a line and opens again (1.4 s). `write`: a thread writes the shape from left to right (1.8 s). `fade`: dots shrink and grow without flying (1 s).
+- `flight`: the shape comes loose, dots stray at random on crossing paths, and settle gently (1.7 s). `wave`: a line passes from left to right (1.5 s). `ring`: spreads from where the visitor pressed less than a second ago, otherwise from the middle (at most 1.8 s). `flip`: turns over like a ribbon (1.1 s). `line`: closes to a line and opens again (1.4 s). `write`: a thread writes the shape from left to right (1.8 s). `fade`: dots shrink and grow without flying (1 s).
 - Your own is GLSL that defines exactly this function. It returns x and y in CSS pixels, and the size as a factor:
 
 ```glsl
 vec3 travel(vec2 from, vec2 home, float seed, float since) {
   float t = smoothstep(0.0, 1.0, since - seed * 0.5);
+  along = t;
   return vec3(mix(from, home, t), 1.0);
 }
 ```
 
 - `from`: where the dot set out. `home`: its new place. `seed`: 0 to 1, another one on every journey. `since`: seconds since it set out.
 - At `since` 0 return `vec3(from, 1.0)`, or the dots jump. In the end return `vec3(home, 1.0)`; from then on the force moves the dot. After 6 seconds it does so anyway.
-- `resolution`, `origin` (vec2, where the visitor pressed less than a second ago, otherwise the middle; it may lie outside the canvas), and your `uniforms` are declared. With a travel, don't use `origin` for your own uniform.
+- `along` (float, set it from 0 to 1): how much of its new colour and size the dot has by now, including what the look makes of them. Let it end at 1. Without it they change within 0.6 seconds. New dots start at size 0 where the old ones are, and dots that are left over shrink to 0, both as `along` grows.
+- `resolution`, `origin` (vec2, where the visitor pressed less than a second ago, otherwise the middle; it may lie outside the canvas), and your `uniforms` are declared. With a travel, don't use `origin` or `along` for your own uniforms.
 - The force, the look, and the travel are compiled together, so helper functions need different names.
 - A canvas that only changes its size doesn't start a journey. With `prefers-reduced-motion` there is none.
 - Good with forces that keep the dots at `home`. A force that takes them elsewhere gets them after they have arrived there.
@@ -178,7 +180,7 @@ type Painter = {
 
 ## Recipes
 
-Text is never wrapped; put `\n` where lines should break. It is scaled to fit the canvas, and each line gets its own direction (RTL is detected). When a shape changes, dots keep their relative position (left stays left, top stays top; up to 200,000 dots) and fade from their old colour to the new one in 0.6 seconds.
+Text is never wrapped; put `\n` where lines should break. It is scaled to fit the canvas, and each line gets its own direction (RTL is detected). When a shape changes, dots keep their relative position (left stays left, top stays top; up to 200,000 dots) and go from their old colour and size to the new ones in 0.6 seconds, or as their travel says. The same goes for a new look.
 
 React:
 

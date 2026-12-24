@@ -9,8 +9,8 @@ export type Places = { places: readonly Place[]; size: number };
 export type Align = "left" | "center" | "right";
 export type TextStyle = { color: string; font: string; weight: number | string; align: Align; lineHeight: number };
 
-/** Bytes per dot in the buffer of homes: x and y as floats, then the colour and the colour before it, four bytes each. */
-export const HOME_BYTES = 16;
+/** Bytes per dot in the buffer of homes: x and y as floats, then the colour in four bytes. */
+export const HOME_BYTES = 12;
 
 const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
 
@@ -34,7 +34,8 @@ export function textShape(text: string, style: TextStyle): Draw {
   };
 }
 
-export type Homes = { data: ArrayBuffer; count: number; radius: number };
+/** `stay`: how many of the dots belong to the shape. The ones after them are left over from the last shape and shrink away. */
+export type Homes = { data: ArrayBuffer; count: number; stay: number; radius: number };
 
 /**
  * A home for every dot: an even grid over the shape while the dots are large enough to see, loose sand after that.
@@ -105,11 +106,11 @@ export function homesOf(draw: Draw, width: number, height: number, count: number
       x = (spot % width) + Math.random() * 0.999;
       y = Math.floor(spot / width) + Math.random() * 0.999;
     }
-    places[i * 4] = x;
-    places[i * 4 + 1] = y;
-    tints[i * 4 + 2] = tints[i * 4 + 3] = colors[Math.floor(y) * width + Math.floor(x)]! | 0xff000000;
+    places[i * 3] = x;
+    places[i * 3 + 1] = y;
+    tints[i * 3 + 2] = colors[Math.floor(y) * width + Math.floor(x)]! | 0xff000000;
   }
-  return { data, count, radius: Math.max(0.35, step * 0.42) * dotSize };
+  return { data, count, stay: count, radius: Math.max(0.35, step * 0.42) * dotSize };
 }
 
 /** The homes someone else has worked out, as they are. */
@@ -119,11 +120,11 @@ export function homesAt({ places, size }: Places): Homes | null {
   const spots = new Float32Array(data);
   const bytes = new Uint8ClampedArray(data);
   places.forEach(({ x, y, color = [0, 0, 0] }, i) => {
-    spots[i * 4] = x;
-    spots[i * 4 + 1] = y;
-    for (let k = 0; k < 4; k++) bytes[i * HOME_BYTES + 8 + k] = bytes[i * HOME_BYTES + 12 + k] = (color[k] ?? 1) * 255;
+    spots[i * 3] = x;
+    spots[i * 3 + 1] = y;
+    for (let k = 0; k < 4; k++) bytes[i * HOME_BYTES + 8 + k] = (color[k] ?? 1) * 255;
   });
-  return { data, count: places.length, radius: size / 2 };
+  return { data, count: places.length, stay: places.length, radius: size / 2 };
 }
 
 /** With more dots than this, sorting them would hold up the page. The number has to fit in 20 bits, see `sorted`. */
@@ -136,7 +137,7 @@ const ORDERED = 200_000;
 const sorted = (coordinates: Uint32Array, axis: 0 | 1, order: Uint32Array) => {
   const keys = new Float64Array(order.length);
   for (let i = 0; i < order.length; i++) {
-    const bits = coordinates[order[i]! * 4 + axis]!;
+    const bits = coordinates[order[i]! * 2 + axis]!;
     // The bits of a float sort like the float itself, once those of negative ones are turned round.
     keys[i] = (bits >>> 31 ? ~bits >>> 0 : (bits | 0x80000000) >>> 0) * 0x100000 + i;
   }
@@ -145,25 +146,23 @@ const sorted = (coordinates: Uint32Array, axis: 0 | 1, order: Uint32Array) => {
   for (let i = 0; i < order.length; i++) order[i] = before[keys[i]! % 0x100000]!;
 };
 
-/** The homes, each up to half of `loose` shapes away from where it is. */
-const loosened = (homes: ArrayBuffer, n: number, loose: number) => {
-  const moved = new Float32Array(homes, 0, n * 4).slice();
-  let [left, right] = [Infinity, -Infinity];
-  for (let i = 0; i < n; i++) {
-    left = Math.min(left, moved[i * 4]!);
-    right = Math.max(right, moved[i * 4]!);
+/** Moves every spot at random, by up to half of `loose` shapes. A shape that is not square counts as a square of the same area. */
+const loosen = (spots: Float32Array, loose: number) => {
+  let [left, right, top, bottom] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (let i = 0; i < spots.length; i += 2) {
+    left = Math.min(left, spots[i]!);
+    right = Math.max(right, spots[i]!);
+    top = Math.min(top, spots[i + 1]!);
+    bottom = Math.max(bottom, spots[i + 1]!);
   }
-  const far = (right - left) * loose;
-  for (let i = 0; i < n * 4; i += 4) {
-    moved[i] = moved[i]! + (Math.random() - 0.5) * far;
-    moved[i + 1] = moved[i + 1]! + (Math.random() - 0.5) * far;
-  }
-  return moved.buffer;
+  const far = Math.sqrt((right - left) * (bottom - top)) * loose;
+  for (let i = 0; i < spots.length; i++) spots[i] = spots[i]! + (Math.random() - 0.5) * far;
 };
 
-/** The first `n` dots, column by column from the left, and from top to bottom in each. Every column has the same number of dots. */
-const columns = (homes: ArrayBuffer, n: number, loose: number): Uint32Array => {
-  const coordinates = new Uint32Array(loose ? loosened(homes, n, loose) : homes);
+/** The numbers of the spots, column by column from the left, and from top to bottom in each. Every column has as many as the others. */
+const columns = (spots: Float32Array): Uint32Array => {
+  const coordinates = new Uint32Array(spots.buffer);
+  const n = spots.length / 2;
   const order = new Uint32Array(n);
   for (let i = 0; i < n; i++) order[i] = i;
   sorted(coordinates, 0, order);
@@ -176,14 +175,44 @@ const columns = (homes: ArrayBuffer, n: number, loose: number): Uint32Array => {
  * Hands out the homes of a new shape so that dots on the left stay on the left and dots at the top stay at the top.
  * Without it they would all cross in the middle. `loose` lets some paths cross: how far from its nearest home a dot may
  * be sent, in widths of the shape.
+ *
+ * Nobody appears or disappears on the spot. When there are more dots than before, the new ones set out from the old ones,
+ * dot i from dot i % before.count. When there are fewer, those left over get a home in the new shape too.
  */
 export function inOrder(before: Homes, next: Homes, loose = 0): Homes {
-  const n = Math.min(before.count, next.count);
-  if (!n || n > ORDERED) return next;
-  const from = columns(before.data, n, loose);
-  const to = columns(next.data, n, loose);
-  const old = new Uint32Array(next.data);
-  const data = old.slice();
-  for (let i = 0; i < n; i++) for (let k = 0; k < 4; k++) data[from[i]! * 4 + k] = old[to[i]! * 4 + k]!;
-  return { ...next, data: data.buffer };
+  if (!before.count || !next.count) return next;
+  const count = Math.max(before.count, next.count);
+  const given = new Uint32Array(next.data);
+  const homes = new Uint32Array(count * 3);
+  for (let i = 0; i < count; i++) for (let k = 0; k < 3; k++) homes[i * 3 + k] = given[(i % next.count) * 3 + k]!;
+  const data = homes.slice();
+  const [starts, ends] = [new Float32Array(before.data), new Float32Array(homes.buffer)];
+
+  /** The spots of the dots from `first` up to `last`; beyond the end of the list it starts over. */
+  const spotsOf = (list: Float32Array, length: number, first: number, last: number) => {
+    const spots = new Float32Array((last - first) * 2);
+    for (let i = first; i < last; i++) {
+      spots[(i - first) * 2] = list[(i % length) * 3]!;
+      spots[(i - first) * 2 + 1] = list[(i % length) * 3 + 1]!;
+    }
+    if (loose) loosen(spots, loose);
+    return spots;
+  };
+  // Those that are in both shapes, and then the ones that come or go.
+  const both = Math.min(before.count, next.count);
+  for (const [first, last] of [[0, both], [both, count]] as const) {
+    if (first === last || last - first > ORDERED) continue;
+    const from = columns(spotsOf(starts, before.count, first, last));
+    const to = columns(spotsOf(ends, count, first, last));
+    for (let i = 0; i < from.length; i++) for (let k = 0; k < 3; k++) data[(first + from[i]!) * 3 + k] = homes[(first + to[i]!) * 3 + k]!;
+  }
+  return { ...next, data: data.buffer, count, stay: next.count };
+}
+
+/** The new homes where someone else says which dot goes where. Those without one in the new shape shrink where they belonged. */
+export function inPlace(before: Homes, next: Homes): Homes {
+  if (before.count <= next.count) return next;
+  const data = new Uint32Array(before.data).slice(0, before.count * 3);
+  data.set(new Uint32Array(next.data));
+  return { ...next, data: data.buffer, count: before.count, stay: next.count };
 }

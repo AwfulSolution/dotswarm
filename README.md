@@ -14,7 +14,7 @@ When you want something of your own, write the function. It runs on the graphics
 
 - WebGL 2, up to millions of dots. JavaScript only sends the pointer and the time.
 - Forces are plain GLSL text, so they can be changed while they run. A typo gets you the line and the compiler's message, and the last good force keeps running.
-- 8 KB minified and gzipped, 9 KB with the ready-made travels. No dependencies, types included. A React component comes with it.
+- 9 KB minified and gzipped, 10 KB with the ready-made travels. No dependencies, types included. A React component comes with it.
 - Stops working when it is off screen or in a background tab, and shows a still picture to people who asked for less motion.
 
 ## Install
@@ -33,7 +33,7 @@ Or without installing anything, in a plain HTML page:
 
 ```html
 <script type="module">
-  import { createDots } from "https://cdn.jsdelivr.net/npm/dotswarm@0.6/dist/index.js";
+  import { createDots } from "https://cdn.jsdelivr.net/npm/dotswarm@0.7/dist/index.js";
   createDots(document.getElementById("hello"), { shape: "hello" });
 </script>
 ```
@@ -179,9 +179,12 @@ You can write your own as well. The function returns where a dot should be `sinc
 ```glsl
 vec3 travel(vec2 from, vec2 home, float seed, float since) {
   float t = smoothstep(0.0, 1.0, since - seed * 0.5);
+  along = t; // how much of its new colour and size it has by now
   return vec3(mix(from, home, t), 1.0);
 }
 ```
+
+When there are more dots than before, the new ones split off from the old ones on the way. When there are fewer, those left over shrink on the way. Without `along`, colours and sizes change within 0.6 seconds, wherever the dot is.
 
 Pass it as text, `dots.set({ travel: code })`, or as `{ code, loose: 0.5 }`. `loose` is how far from its nearest place a dot may be sent, in widths of the shape, so that paths cross. The ready-made ones have the same form, so you can print `travels.wave.code` and start from there.
 

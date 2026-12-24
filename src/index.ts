@@ -1,7 +1,7 @@
 import { defaults, known } from "./defaults.js";
 import { forces } from "./forces.js";
 import { createGpu, declarationsOf, type Gpu, type Problem, type Trip, type Uniforms } from "./gpu.js";
-import { homesAt, homesOf, inOrder, textShape, type Align, type Draw, type Homes, type Place, type Places } from "./shape.js";
+import { homesAt, homesOf, inOrder, inPlace, textShape, type Align, type Draw, type Homes, type Place, type Places } from "./shape.js";
 import { travels, type Travel } from "./travels.js";
 
 export { forces, travels };
@@ -69,7 +69,7 @@ export type Dots = {
 };
 
 const AWAY = [-1e4, -1e4] as const;
-/** Seconds in which the dots take on new colours. */
+/** Seconds in which the dots take on new colours and sizes, unless their journey sees to it. */
 const FADE = 0.6;
 /** Seconds after which a journey ends, wherever its dots are. */
 const LONGEST = 6;
@@ -116,6 +116,8 @@ export function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dot
   let time = 0;
   let turn = 0;
   let changed = -FADE;
+  let looked = -FADE; // when nothing but the look has changed
+  let given: Uniforms = now.uniforms; // the uniforms in use; new ones wait with the code and the shape they belong to
   const trip = { on: false, luck: 0, origin: [0, 0] } as { -readonly [key in keyof Trip]: Trip[key] };
   let due = true; // the next change of shape is one the dots travel for, not just a canvas of another size
   let pressed: { event: PointerEvent; at: number } | null = null;
@@ -133,7 +135,15 @@ export function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dot
     return problem;
   };
 
-  const draw = () => gpu?.draw(width, height, ratio, request ? Math.min(1, (time - changed) / FADE) : 1, time, time - changed, now.uniforms, request ? trip : { ...trip, on: false });
+  /** How far something that began at `then` is, from 0 to 1. Without motion it is over at once. */
+  const faded = (then: number) => (request ? Math.min(1, (time - then) / FADE) : 1);
+  const draw = () => gpu?.draw(width, height, ratio, faded(changed), faded(looked), time, time - changed, given, request ? trip : { ...trip, on: false });
+
+  /** Uses the code and the uniforms that were set last. */
+  const commit = () => {
+    given = now.uniforms;
+    if (gpu?.swap()) looked = time;
+  };
 
   /** Where the visitor has just pressed, or the middle. */
   const originOf = (): Trip["origin"] => {
@@ -146,20 +156,31 @@ export function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dot
     const mine = ++turn;
     const { shape, font, weight } = now;
     if (typeof shape === "string") await document.fonts.load(`${weight} 40px ${font}`, shape).catch(() => {});
-    if (gone || mine !== turn || !gpu || !width || !height) return;
+    if (gone || mine !== turn || !gpu) return;
+    if (!width || !height) return commit();
     const count = Math.min(4_000_000, Math.max(1, Math.round(now.count) || 1));
     const own = typeof shape === "object";
+    const still = calm.matches;
     const fresh = own ? homesAt(shape) : homesOf(typeof shape === "string" ? textShape(shape, now) : shape, width, height, count, now.dotSize);
-    // Whoever hands out the places also says which dot goes where.
+    const nothing: Homes = { data: new ArrayBuffer(0), count: 0, stay: 0, radius: places?.radius ?? 1 };
+    // Whoever hands out the places also says which dot goes where. Where there is no shape, the dots shrink where they are.
     const loose = due && typeof now.travel === "object" ? now.travel.loose : 0;
-    const homes = fresh && places && !own ? inOrder(places, fresh, loose) : fresh;
-    gpu.homes(homes ?? { data: new ArrayBuffer(0), count: 0, radius: 1 }, places, width, height, calm.matches);
-    places = homes;
+    const homes = !places || still ? (fresh ?? nothing) : own || !fresh ? inPlace(places, fresh ?? nothing) : inOrder(places, fresh, loose);
+    given = now.uniforms;
+    gpu.homes(homes, places, width, height, still);
+    places = homes.count ? homes : null;
     changed = time;
-    Object.assign(trip, { on: due && !!codeOf(now.travel) && !calm.matches, luck: Math.random(), origin: originOf() });
+    Object.assign(trip, { on: due && !!codeOf(now.travel) && !still, luck: Math.random(), origin: originOf() });
     due = false;
     if (!request) draw();
     stir();
+  };
+
+  /** The dots that were left over when the shape changed have shrunk away. */
+  const trim = () => {
+    if (!gpu || !places || places.count === places.stay) return;
+    gpu.trim();
+    places = places.stay ? { ...places, count: places.stay } : null;
   };
 
   const frame = (at: number) => {
@@ -180,7 +201,8 @@ export function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dot
       askedOf = changes;
     }
     if (time - changed > LONGEST) trip.on = false;
-    gpu!.move(width, height, pointer, time, time - changed, dt, now.uniforms, trip, undefined, ask);
+    if (!trip.on && time - changed > FADE) trim();
+    gpu!.move(width, height, pointer, time, time - changed, faded(changed), dt, given, trip, undefined, ask);
     draw();
     if (gpu!.answer() === false && askedOf === changes) {
       pause();
@@ -308,17 +330,19 @@ export function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dot
           delete next.uniforms;
         } else {
           declarations = declared;
-          // Dots that are still on the old kind of journey can't go on with it.
-          if (others) trip.on = false;
         }
       }
       Object.assign(now, next);
       if (["shape", "count", "dotSize", "color", "font", "weight", "align", "lineHeight"].some((key) => key in next)) {
         due = true;
         void reshape();
+      } else {
+        // Dots that are still on the old kind of journey can't go on with it.
+        if (others && !problem) trip.on = false;
+        commit();
+        // Nothing else would show the change while there is no motion.
+        if (!request && !resting) draw();
       }
-      // Nothing else would show the change while there is no motion.
-      else if (!request && !resting) draw();
       stir();
       return problem;
     },
@@ -328,16 +352,17 @@ export function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dot
       stir();
     },
     settle() {
+      trim();
       if (!gpu || !places) return;
       gpu.homes(places, places, width, height, true);
-      changed = time - FADE;
+      changed = looked = time - FADE;
       trip.on = false;
       draw();
       stir();
     },
     shift(x, y) {
       if (!gpu || (!x && !y)) return;
-      gpu.move(width, height, pointer, time, time - changed, 0, now.uniforms, trip, [x, y]);
+      gpu.move(width, height, pointer, time, time - changed, faded(changed), 0, given, trip, [x, y]);
       if (!request) draw();
       stir();
     },
