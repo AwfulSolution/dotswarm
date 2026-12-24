@@ -1,12 +1,14 @@
 import { forces } from "./forces.js";
 import type { Uniforms } from "./gpu.js";
 import type { Align } from "./shape.js";
+import type { Travel } from "./travels.js";
 
 /** Every setting but the shape. */
 export const defaults = {
   count: 9000,
   force: forces.push as string,
   look: "",
+  travel: "" as string | Travel,
   uniforms: {} as Uniforms,
   dotSize: 1,
   color: "#101113",

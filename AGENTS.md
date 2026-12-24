@@ -14,6 +14,7 @@ To use the library in another project, read [llms.txt](./llms.txt). This file is
 - `src/gpu.ts`: all WebGL. The shaders, the two state buffers, transform feedback, and drawing.
 - `src/shape.ts`: from a text or drawing to a home for every dot. Pure 2D canvas, no WebGL. `inOrder()` decides which dot goes where when the shape changes.
 - `src/forces.ts`: the ready-made forces.
+- `src/travels.ts`: the ready-made ways from one shape to the next.
 - `src/defaults.ts`: the default settings, shared by `index.ts` and `react.ts`.
 - `demo/scenes.js`: the scenes of the demo page. `.github/workflows/demo.yml` puts the page online after every push to `main`.
 - `src/crowd.ts` and `src/painter.ts`: the entry `dotswarm/crowd`, dots moved by JavaScript. They share nothing with the files above.
@@ -21,13 +22,13 @@ To use the library in another project, read [llms.txt](./llms.txt). This file is
 
 ## How a frame works
 
-Each dot has a state (`x, y, vx, vy` as floats) and a home (`x, y` as floats, then its colour and the colour before that, four bytes each). `move()` runs a vertex shader with the visitor's force over the state buffer and writes the result into a second one, and the two swap. `draw()` draws the newer one as points. Dots are never read back to JavaScript.
+Each dot has a state (`x, y, vx, vy` as floats) and a home (`x, y` as floats, then its colour and the colour before that, four bytes each). `move()` runs a vertex shader with the visitor's force over the state buffer and writes the result into a second one, and the two swap. While a travel is on (`Trip`), the shader first asks it where a dot should be, and only a dot that is home gets the force. `draw()` draws the newer one as points. Dots are never read back to JavaScript.
 
 ## Keep it this way
 
 - No runtime dependencies (React is an optional peer), and nothing at import time that needs a browser.
 - `createDots()` returns null when WebGL 2 is missing. It throws only for a wrong uniform.
-- A force that doesn't compile never replaces one that works, and its line number is counted in the user's code (`#line 1` in `gpu.ts`).
+- A force that doesn't compile never replaces one that works, and its line number is counted in the user's code (`#line` in `gpu.ts`; a travel is source 1, the force and the look are source 0).
 - NaN and runaway dots go home. Shader changes must keep that check.
 - `destroy()` frees every WebGL object and listener but keeps the context, so the canvas can be used again (React Strict Mode does that).
 - A buffer that transform feedback writes to may not be bound anywhere else at that time.

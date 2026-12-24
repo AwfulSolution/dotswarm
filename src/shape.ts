@@ -145,9 +145,25 @@ const sorted = (coordinates: Uint32Array, axis: 0 | 1, order: Uint32Array) => {
   for (let i = 0; i < order.length; i++) order[i] = before[keys[i]! % 0x100000]!;
 };
 
+/** The homes, each up to half of `loose` shapes away from where it is. */
+const loosened = (homes: ArrayBuffer, n: number, loose: number) => {
+  const moved = new Float32Array(homes, 0, n * 4).slice();
+  let [left, right] = [Infinity, -Infinity];
+  for (let i = 0; i < n; i++) {
+    left = Math.min(left, moved[i * 4]!);
+    right = Math.max(right, moved[i * 4]!);
+  }
+  const far = (right - left) * loose;
+  for (let i = 0; i < n * 4; i += 4) {
+    moved[i] = moved[i]! + (Math.random() - 0.5) * far;
+    moved[i + 1] = moved[i + 1]! + (Math.random() - 0.5) * far;
+  }
+  return moved.buffer;
+};
+
 /** The first `n` dots, column by column from the left, and from top to bottom in each. Every column has the same number of dots. */
-const columns = (homes: ArrayBuffer, n: number): Uint32Array => {
-  const coordinates = new Uint32Array(homes);
+const columns = (homes: ArrayBuffer, n: number, loose: number): Uint32Array => {
+  const coordinates = new Uint32Array(loose ? loosened(homes, n, loose) : homes);
   const order = new Uint32Array(n);
   for (let i = 0; i < n; i++) order[i] = i;
   sorted(coordinates, 0, order);
@@ -158,13 +174,14 @@ const columns = (homes: ArrayBuffer, n: number): Uint32Array => {
 
 /**
  * Hands out the homes of a new shape so that dots on the left stay on the left and dots at the top stay at the top.
- * Without it they would all cross in the middle.
+ * Without it they would all cross in the middle. `loose` lets some paths cross: how far from its nearest home a dot may
+ * be sent, in widths of the shape.
  */
-export function inOrder(before: Homes, next: Homes): Homes {
+export function inOrder(before: Homes, next: Homes, loose = 0): Homes {
   const n = Math.min(before.count, next.count);
   if (!n || n > ORDERED) return next;
-  const from = columns(before.data, n);
-  const to = columns(next.data, n);
+  const from = columns(before.data, n, loose);
+  const to = columns(next.data, n, loose);
   const old = new Uint32Array(next.data);
   const data = old.slice();
   for (let i = 0; i < n; i++) for (let k = 0; k < 4; k++) data[from[i]! * 4 + k] = old[to[i]! * 4 + k]!;

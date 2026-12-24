@@ -1,7 +1,9 @@
 import { HOME_BYTES, type Homes } from "./shape.js";
 
-/** What is wrong with a force or a look: the line in your code, starting at 1 (0 when it is about no line), and the compiler's words. */
-export type Problem = { line: number; message: string; in?: "force" | "look" };
+/** What is wrong with a force, a look or a travel: the line in your code, starting at 1 (0 when it is about no line), and the compiler's words. */
+export type Problem = { line: number; message: string; in?: "force" | "look" | "travel" };
+/** The journey the dots are on: whether they are, a number that is another one each time, and the point it starts from. */
+export type Trip = { on: boolean; luck: number; origin: readonly [number, number] };
 /** Your own values inside the force: a number becomes `float`, an array of 2, 3 or 4 numbers becomes `vec2`, `vec3` or `vec4`. */
 export type Uniforms = Record<string, number | readonly number[]>;
 
@@ -18,12 +20,12 @@ export const declarationsOf = (uniforms: Uniforms) =>
     .join("\n");
 
 // The user's code sits between these two. `#line 1` makes the compiler count its lines from 1.
-const before = (declarations: string) => `#version 300 es
+const before = (declarations: string, travel: string) => `#version 300 es
 precision highp float;
 layout(location = 0) in vec4 df_state;
 layout(location = 1) in vec2 df_home;
 layout(location = 2) in vec4 tint;
-layout(location = 4) in vec2 df_from;
+layout(location = 4) in vec4 df_from;
 out vec4 df_next;
 uniform vec2 resolution;
 uniform vec2 df_pointer;
@@ -35,20 +37,31 @@ uniform float since;
 uniform bool df_watch;
 vec2 from;
 ${declarations}
-#line 1
+${travel && journey(travel)}
+#line 1 0
 `;
 const SEED = "float((uint(gl_VertexID) * 2654435761u) >> 8) / 16777216.0";
 // Whatever the force comes up with, a dot that is lost starts again from home: NaN fails every comparison.
 // While `df_watch` is on, only dots that still move are put where the card can see them.
-const AFTER = `
+// A dot on a journey is where the journey says. The force has it back as soon as it is home.
+const after = (travel: string) => `
 void main() {
   float seed = ${SEED};
-  from = df_from + df_shifted;
-  vec2 a = force(df_state.xy, df_state.zw, df_home, df_pointer, seed, df_time);
-  vec2 v = df_state.zw + a * df_dt;
+  from = df_from.xy + df_shifted;
+  vec2 a = vec2(0.0), v = df_state.zw, p = df_state.xy + df_shift;
+  ${travel && `vec3 way = df_way(vec4(from, df_from.zw), df_home, seed);
+  bool under = distance(way.xy, df_home) > 0.02 || abs(way.z - 1.0) > 0.01;
+  if (under) {
+    if (df_dt > 0.0) v = (way.xy - df_state.xy) / df_dt;
+    p = way.xy + df_shift;
+    a = vec2(1.0);
+  } else`} {
+    a = force(df_state.xy, df_state.zw, df_home, df_pointer, seed, df_time);
+    v += a * df_dt;
+  }
   float speed = length(v);
-  if (speed > 6000.0) v *= 6000.0 / speed;
-  vec2 p = df_state.xy + v * df_dt + df_shift;
+  if (speed > 6000.0) v *= ${travel ? "under ? 0.0 : " : ""}6000.0 / speed; // a jump leaves no speed behind
+  ${travel && "if (!under)"} p += v * df_dt;
   bool fine = abs(p.x) < 1e5 && abs(p.y) < 1e5 && abs(v.x) < 1e5 && abs(v.y) < 1e5;
   df_next = fine ? vec4(p, v) : vec4(df_home, 0.0, 0.0);
   if (df_watch) {
@@ -56,25 +69,42 @@ void main() {
     gl_PointSize = 2.0;
   }
 }`;
+/**
+ * The visitor's `travel`, counted as source 1 in the compiler's messages. A dot that was moving when it set out first
+ * coasts to a halt, so its journey begins without a jolt. The seed is another one each time, and so are the paths.
+ */
+const journey = (travel: string) => `
+uniform vec2 origin; uniform bool df_on; uniform float df_luck;
+#line 1 1
+${travel}
+vec3 df_way(vec4 start, vec2 home, float seed) {
+  if (!df_on) return vec3(home, 1.0);
+  return travel(start.xy + start.zw * (1.0 - exp(-since * 8.0)) / 8.0, home, fract(seed + df_luck), since);
+}`;
 const NOTHING = `#version 300 es
 precision lowp float; out vec4 c; void main() { c = vec4(0.0); }`;
 const PLAIN = "void look(inout vec4 color, inout float size, vec2 pos, float seed, float time) {}";
 // What can't be seen is left out.
-const drawOf = (declarations: string, look: string) => `#version 300 es
+const drawOf = (declarations: string, look: string, travel: string) => `#version 300 es
 precision highp float;
 layout(location = 0) in vec4 df_state;
+layout(location = 1) in vec2 df_home;
 layout(location = 2) in vec4 df_color;
 layout(location = 3) in vec4 df_before;
+layout(location = 4) in vec4 df_from;
+uniform vec2 df_shifted;
 uniform vec2 resolution;
 uniform float since;
 uniform float df_time; uniform float df_radius; uniform float df_ratio; uniform float df_fade;
 out vec4 df_tint; out float df_width; out float df_soft;
 ${declarations}
-#line 1
+${travel && journey(travel)}
+#line 1 0
 ${look || PLAIN}
 void main() {
   vec4 color = mix(df_before, df_color, df_fade);
   float size = df_radius * 2.0;
+  ${travel && `size *= df_way(df_from + vec4(df_shifted, 0.0, 0.0), df_home, ${SEED}).z;`}
   look(color, size, df_state.xy, ${SEED}, df_time);
   df_soft = max(0.0, size) * 0.5 * df_ratio;
   df_width = ceil(df_soft * 2.0 + 2.0);
@@ -142,17 +172,18 @@ export function createGpu(canvas: HTMLCanvasElement) {
     return { program, at, give };
   };
   type Kit = ReturnType<typeof kit>;
-  const problemOf = (log: string, code: string, where: "force" | "look"): Problem => {
-    const found = /ERROR:\s*\d+:(\d+):\s*([^\n]*)/.exec(log);
-    const last = code.split("\n").length;
-    return { line: found ? Math.min(last, Math.max(1, Number(found[1]))) : 0, message: (found?.[2] ?? log).trim(), in: where };
+  const problemOf = (log: string, code: string, travel: string, where: "force" | "look"): Problem => {
+    const found = /ERROR:\s*(\d+):(\d+):\s*([^\n]*)/.exec(log);
+    const inTravel = !!travel && found?.[1] === "1";
+    const last = (inTravel ? travel : code).split("\n").length;
+    return { line: found ? Math.min(last, Math.max(1, Number(found[2]))) : 0, message: (found?.[3] ?? log).trim(), in: inTravel ? "travel" : where };
   };
 
-  const first = build(drawOf("", ""), DISC);
+  const first = build(drawOf("", "", ""), DISC);
   if (typeof first === "string") return null;
   let drawing: Kit | null = kit(first);
   let moving: Kit | null = null;
-  const running = { force: "", look: drawOf("", "") }; // the whole source of both
+  const running = { force: "", look: drawOf("", "", "") }; // the whole source of both
 
   type Side = { state: WebGLBuffer; reads: WebGLVertexArrayObject; writes: WebGLTransformFeedback };
   // Nothing else draws on this canvas, so these stay as they are.
@@ -202,7 +233,7 @@ export function createGpu(canvas: HTMLCanvasElement) {
       gl.vertexAttribPointer(3, 4, gl.UNSIGNED_BYTE, true, HOME_BYTES, 12);
       gl.bindBuffer(gl.ARRAY_BUFFER, starts);
       gl.enableVertexAttribArray(4);
-      gl.vertexAttribPointer(4, 2, gl.FLOAT, false, STATE_BYTES, 0);
+      gl.vertexAttribPointer(4, 4, gl.FLOAT, false, STATE_BYTES, 0);
       gl.bindVertexArray(null);
       const writes = gl.createTransformFeedback();
       gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, writes);
@@ -228,7 +259,13 @@ export function createGpu(canvas: HTMLCanvasElement) {
     room = size;
   };
 
-  /** Remembers where the dots are now. */
+  const set = (at: Kit["at"], { on, luck, origin }: Trip) => {
+    gl.uniform1i(at("df_on"), on ? 1 : 0);
+    gl.uniform1f(at("df_luck"), luck);
+    gl.uniform2f(at("origin"), origin[0], origin[1]);
+  };
+
+  /** Remembers where the dots are now, and how fast they go. */
   const mark = () => {
     if (!sides[now]) return;
     gl.bindBuffer(gl.COPY_READ_BUFFER, sides[now]!.state);
@@ -240,15 +277,15 @@ export function createGpu(canvas: HTMLCanvasElement) {
   };
 
   return {
-    /** Swaps in a new force and a new look, or says what is wrong with one of them and keeps both old ones. */
-    code(force: string, look: string, declarations: string): Problem | null {
-      const sources = { force: before(declarations) + force + AFTER, look: drawOf(declarations, look) };
+    /** Swaps in a new force, look and travel, or says what is wrong with one of them and keeps the old ones. */
+    code(force: string, look: string, travel: string, declarations: string): Problem | null {
+      const sources = { force: before(declarations, travel) + force + after(travel), look: drawOf(declarations, look, travel) };
       const move = sources.force === running.force ? moving! : build(sources.force, NOTHING, "df_next");
-      if (typeof move === "string") return problemOf(move, force, "force");
+      if (typeof move === "string") return problemOf(move, force, travel, "force");
       const draw = sources.look === running.look ? drawing! : build(sources.look, DISC);
       if (typeof draw === "string") {
         if (move !== moving) gl.deleteProgram(move as WebGLProgram);
-        return problemOf(draw, look, "look");
+        return problemOf(draw, look, travel, "look");
       }
       if (move !== moving) {
         if (moving) gl.deleteProgram(moving.program);
@@ -309,7 +346,7 @@ export function createGpu(canvas: HTMLCanvasElement) {
       return !!gl.getQueryParameter(watch, gl.QUERY_RESULT);
     },
     /** Moves the dots by one step, and besides that by `shift`, in pixels. `ask` also looks whether any of them still moves. */
-    move(width: number, height: number, pointer: readonly [number, number], time: number, since: number, dt: number, uniforms: Uniforms, shift: readonly [number, number] = [0, 0], ask = false) {
+    move(width: number, height: number, pointer: readonly [number, number], time: number, since: number, dt: number, uniforms: Uniforms, trip: Trip, shift: readonly [number, number] = [0, 0], ask = false) {
       if (!moving || !count) return;
       const looks = ask && !asked;
       const { program, at, give } = moving;
@@ -322,6 +359,7 @@ export function createGpu(canvas: HTMLCanvasElement) {
       gl.uniform1f(at("since"), since);
       gl.uniform1f(at("df_dt"), dt);
       gl.uniform1i(at("df_watch"), looks ? 1 : 0);
+      set(at, trip);
       give(uniforms);
       gl.bindVertexArray(sides[now]!.reads);
       if (looks) {
@@ -343,7 +381,7 @@ export function createGpu(canvas: HTMLCanvasElement) {
       shifted = [shifted[0] + shift[0], shifted[1] + shift[1]];
     },
     /** `fade` goes from 0, the colours and the size before the last change, to 1, the new ones. */
-    draw(width: number, height: number, ratio: number, fade: number, time: number, since: number, uniforms: Uniforms) {
+    draw(width: number, height: number, ratio: number, fade: number, time: number, since: number, uniforms: Uniforms, trip: Trip) {
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clear(gl.COLOR_BUFFER_BIT);
       if (!count || !drawing) return;
@@ -356,6 +394,8 @@ export function createGpu(canvas: HTMLCanvasElement) {
       gl.uniform1f(at("df_fade"), fade);
       gl.uniform1f(at("df_time"), time);
       gl.uniform1f(at("since"), since);
+      gl.uniform2f(at("df_shifted"), shifted[0], shifted[1]);
+      set(at, trip);
       give(uniforms);
       gl.bindVertexArray(sides[now]!.reads);
       gl.drawArrays(gl.POINTS, 0, count);

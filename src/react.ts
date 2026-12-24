@@ -19,8 +19,8 @@ const same = (a: unknown, b: unknown) => a === b || (typeof a === "object" && ty
  * at any time. Keep a drawing function outside the component or in `useCallback`: a new function counts as a new shape.
  */
 export function Dots(props: DotsProps): ReactNode {
-  const { shape, count, force, look, uniforms, dotSize, color, font, weight, align, lineHeight, pointerTarget, maxPixelRatio, rest, onProblem, onReady, fallback = null, style, ...others } = props;
-  const settings: DotsSettings = { shape, ...defaults, ...known({ count, force, look, uniforms, dotSize, color, font, weight, align, lineHeight }) };
+  const { shape, count, force, look, travel, uniforms, dotSize, color, font, weight, align, lineHeight, pointerTarget, maxPixelRatio, rest, onProblem, onReady, fallback = null, style, ...others } = props;
+  const settings: DotsSettings = { shape, ...defaults, ...known({ count, force, look, travel, uniforms, dotSize, color, font, weight, align, lineHeight }) };
   const canvas = useRef<HTMLCanvasElement>(null);
   const dots = useRef<Handle | null>(null);
   const applied = useRef(settings);

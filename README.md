@@ -13,7 +13,7 @@ When you want something of your own, write the function. It runs on the graphics
 
 - WebGL 2, up to millions of dots. JavaScript only sends the pointer and the time.
 - Forces are plain GLSL text, so they can be changed while they run. A typo gets you the line and the compiler's message, and the last good force keeps running.
-- 7 KB minified and gzipped, no dependencies, types included. A React component comes with it.
+- 8 KB minified and gzipped, 9 KB with the ready-made travels. No dependencies, types included. A React component comes with it.
 - Stops working when it is off screen or in a background tab, and shows a still picture to people who asked for less motion.
 
 ## Install
@@ -32,7 +32,7 @@ Or without installing anything, in a plain HTML page:
 
 ```html
 <script type="module">
-  import { createDots } from "https://cdn.jsdelivr.net/npm/dotswarm@0.5/dist/index.js";
+  import { createDots } from "https://cdn.jsdelivr.net/npm/dotswarm@0.6/dist/index.js";
   createDots(document.getElementById("hello"), { shape: "hello" });
 </script>
 ```
@@ -132,6 +132,38 @@ When you know exactly where every dot belongs, give the places instead of a draw
 dots.set({ shape: { places: [{ x: 40, y: 60, color: [1, 0, 0] }, { x: 80, y: 60 }], size: 6 } });
 ```
 
+## Choose how they travel
+
+When the shape changes, the force pulls the dots over, straight and quick. With `travel` you decide how they get there:
+
+```js
+import { createDots, travels } from "dotswarm";
+
+const dots = createDots(canvas, { shape: "hello", travel: travels.flight });
+dots.set({ shape: "goodbye" }); // off they go
+```
+
+| | |
+|---|---|
+| `travels.flight` | the shape comes loose, every dot strays at random, and they settle gently in the next one |
+| `travels.wave` | a line passes from left to right, with the old shape ahead of it and the new one behind it |
+| `travels.ring` | the change spreads from where the visitor has just clicked, like a ring on water |
+| `travels.flip` | the shape turns over like a ribbon, and the next one is on its back |
+| `travels.line` | the shape closes to a line like an old television, and the next one opens out of it |
+| `travels.write` | the dots form a thread that writes the next shape |
+| `travels.fade` | no dot flies, each shrinks where it is and grows again in the next shape |
+
+You can write your own as well. The function returns where a dot should be `since` seconds after it set out, and its size, where 1 is all of it. Once it returns `vec3(home, 1.0)`, the force moves the dot again.
+
+```glsl
+vec3 travel(vec2 from, vec2 home, float seed, float since) {
+  float t = smoothstep(0.0, 1.0, since - seed * 0.5);
+  return vec3(mix(from, home, t), 1.0);
+}
+```
+
+Pass it as text, `dots.set({ travel: code })`, or as `{ code, loose: 0.5 }`. `loose` is how far from its nearest place a dot may be sent, in widths of the shape, so that paths cross. The ready-made ones have the same form, so you can print `travels.wave.code` and start from there.
+
 ## Change how dots look
 
 `look` is a second piece of GLSL. It runs for every dot before it is drawn and may change its colour and its size (the diameter in CSS pixels). It knows your `uniforms` too.
@@ -185,7 +217,8 @@ The painter works on its own too, for dots you move in any other way. It draws w
 | `count` | `9000` | number of dots, up to 4,000,000; not used with `places` |
 | `force` | `forces.push` | GLSL code |
 | `look` | none | GLSL code for colour and size |
-| `uniforms` | `{}` | your own values for the force and the look |
+| `travel` | none | one of `travels`, or GLSL code for the way to the next shape |
+| `uniforms` | `{}` | your own values for the force, the look, and the travel |
 | `dotSize` | `1` | relative to the size that just keeps the dots apart |
 | `color`, `font`, `weight` | `"#101113"`, `"sans-serif"`, `700` | for text shapes, as in CSS |
 | `align` | `"center"` | `"left"`, `"center"`, or `"right"`, for text with several lines |
@@ -193,9 +226,9 @@ The painter works on its own too, for dots you move in any other way. It draws w
 | `pointerTarget` | the canvas | where the pointer is followed: an element, `window` (or `"window"`), or `null` |
 | `maxPixelRatio` | `2` | lower it to save work on sharp screens |
 | `rest` | `true` | stop drawing while every dot stands still. Forces and looks that go by the time never rest |
-| `onProblem` | | called with `{ line, message, in }` when a force or a look doesn't compile |
+| `onProblem` | | called with `{ line, message, in }` when a force, a look, or a travel doesn't compile |
 
-The last four are only for `createDots`. The rest also work with `dots.set()`, which returns the problem with a new force or look, or `null`.
+The last four are only for `createDots`. The rest also work with `dots.set()`, which returns the problem with a new force, look, or travel, or `null`.
 
 `dots.point(x, y)` moves the pointer yourself, and `dots.point()` takes it away. `dots.settle()` puts every dot in its place at once. `dots.shift(x, y)` moves all dots but not the shape, for when the canvas itself has moved. `dots.stats` has `fps` and `ms`, the JavaScript time per frame; both are 0 while the dots rest.
 

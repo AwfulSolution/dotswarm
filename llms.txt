@@ -5,8 +5,8 @@
 Use it for: text made of particles, a logo or drawing made of particles, shapes that morph into each other, an animated hero heading, dots that react to the mouse, particle effects with up to millions of dots.
 
 Install: `npm install dotswarm`, or with Bun `bun add dotswarm`
-Without a bundler: `import { createDots } from "https://cdn.jsdelivr.net/npm/dotswarm@0.5/dist/index.js";`
-Import: `import { createDots, forces } from "dotswarm";` (these two are the only runtime exports)
+Without a bundler: `import { createDots } from "https://cdn.jsdelivr.net/npm/dotswarm@0.6/dist/index.js";`
+Import: `import { createDots, forces, travels } from "dotswarm";` (these three are the only runtime exports)
 React: `import { Dots } from "dotswarm/react";` (see Recipes)
 
 ## Smallest working example
@@ -32,6 +32,7 @@ type DotsSettings = {                      // createDots() and dots.set()
   count?: number;                          // default 9000, 1 to 4_000_000. Ignored with Places
   force?: string;                          // default forces.push. GLSL source, see below
   look?: string;                           // default none. GLSL source, see "The look"
+  travel?: string | Travel;                // default none: the force pulls the dots over. See "The travel"
   uniforms?: Record<string, number | readonly number[]>; // default {}. number = float, arrays of 2/3/4 = vec2/vec3/vec4
   dotSize?: number;                        // default 1, a factor
   color?: string;                          // default "#101113". Text shapes only
@@ -49,7 +50,8 @@ type DotsOptions = DotsSettings & {        // createDots() only
 type Draw = (context: CanvasRenderingContext2D, width: number, height: number) => void; // CSS pixels
 type Place = { x: number; y: number; color?: readonly [number, number, number, number?] }; // CSS pixels; colour 0 to 1, default black
 type Places = { places: readonly Place[]; size: number }; // size = diameter in CSS pixels. Same index = same dot in the next shape
-type Problem = { line: number; message: string; in?: "force" | "look" }; // line counts from 1 in your code; 0 = about no line
+type Travel = { code: string; loose?: number }; // GLSL source; how far from its nearest place a dot may be sent, in widths of the shape (default 0)
+type Problem = { line: number; message: string; in?: "force" | "look" | "travel" }; // line counts from 1 in your code; 0 = about no line
 
 type Dots = {
   set(settings: Partial<DotsSettings>): Problem | null; // changes what is given, keeps the rest
@@ -61,6 +63,7 @@ type Dots = {
 };
 
 const forces: { push: string; whirl: string; wave: string; burst: string };
+const travels: { flight: Travel; wave: Travel; ring: Travel; flip: Travel; line: Travel; write: Travel; fade: Travel };
 ```
 
 ## The force
@@ -96,6 +99,34 @@ void look(inout vec4 color, inout float size, vec2 pos, float seed, float time) 
   size *= 0.8 + 0.4 * seed;
 }
 ```
+
+## The travel
+
+Optional. How the dots get to their new places when the shape, the count, or anything else that moves their homes is set. While a dot travels, the force doesn't touch it.
+
+```js
+dots.set({ travel: travels.flight }); // for every change from now on
+dots.set({ shape: "next" });
+dots.set({ shape: "last", travel: travels.wave }); // or together with a change
+```
+
+- `flight`: the shape comes loose, dots stray at random on crossing paths, and settle gently (1.7 s). `wave`: a line passes from left to right (1.5 s). `ring`: spreads from where the visitor pressed less than a second ago, otherwise from the middle (at most 1.8 s). `flip`: turns over like a ribbon (1.5 s). `line`: closes to a line and opens again (1.4 s). `write`: a thread writes the shape from left to right (1.8 s). `fade`: dots shrink and grow without flying (1 s).
+- Your own is GLSL that defines exactly this function. It returns x and y in CSS pixels, and the size as a factor:
+
+```glsl
+vec3 travel(vec2 from, vec2 home, float seed, float since) {
+  float t = smoothstep(0.0, 1.0, since - seed * 0.5);
+  return vec3(mix(from, home, t), 1.0);
+}
+```
+
+- `from`: where the dot set out. `home`: its new place. `seed`: 0 to 1, another one on every journey. `since`: seconds since it set out.
+- At `since` 0 return `vec3(from, 1.0)`, or the dots jump. In the end return `vec3(home, 1.0)`; from then on the force moves the dot. After 6 seconds it does so anyway.
+- `resolution`, `origin` (vec2, where the visitor pressed less than a second ago, otherwise the middle; it may lie outside the canvas), and your `uniforms` are declared. With a travel, don't use `origin` for your own uniform.
+- The force, the look, and the travel are compiled together, so helper functions need different names.
+- A canvas that only changes its size doesn't start a journey. With `prefers-reduced-motion` there is none.
+- Good with forces that keep the dots at `home`. A force that takes them elsewhere gets them after they have arrived there.
+- `travel: ""` turns it off.
 
 ## dotswarm/crowd: when JavaScript has to know where the dots are
 
@@ -136,14 +167,14 @@ type Painter = {
 3. Call `destroy()` when the canvas goes away (`<Dots>` does it for you; Vue `onUnmounted`).
 4. Always handle `null` from `createDots()`.
 5. Browser only: call it in an effect or a client component. Importing it on a server is safe.
-6. To change a value every frame or on scroll, use a uniform. Changing `force` compiles a shader; changing `shape`, `count`, `dotSize`, `color`, `font`, `weight`, `align`, or `lineHeight` works out every dot's place again.
+6. To change a value every frame or on scroll, use a uniform. Changing `force`, `look`, or `travel` compiles a shader; changing `shape`, `count`, `dotSize`, `color`, `font`, `weight`, `align`, or `lineHeight` works out every dot's place again.
 7. Don't use the canvas for a 2D context or another library as well.
 8. Give the canvas `role="img"` and an `aria-label`. If the text is a heading, keep a real heading in the page.
 9. If other elements cover the canvas, pass `pointerTarget: window`.
 10. A canvas can only be read (`drawImage`, `toDataURL`) right after it was drawn. While the dots rest nothing is drawn; pass `rest: false` if you read it.
 11. With `prefers-reduced-motion` the shape is shown still, no force runs, and `stats` stays 0. This is on purpose.
 12. `set()` merges `uniforms` with the earlier ones; a uniform can't be removed.
-13. A force or look that doesn't compile is not used. Its `Problem` is returned by `set()` and passed to `onProblem`; the last good force keeps running.
+13. A force, look, or travel that doesn't compile is not used. Its `Problem` is returned by `set()` and passed to `onProblem`; the last good force keeps running.
 
 ## Recipes
 

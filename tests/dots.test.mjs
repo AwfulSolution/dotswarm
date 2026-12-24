@@ -33,7 +33,7 @@ const run = async (inside, options = {}, given = undefined) => {
 describe("dotswarm", { concurrency: 3 }, () => {
 test("can be imported where there is no browser", async () => {
   const lib = await import("../dist/index.js");
-  assert.deepEqual(Object.keys(lib).sort(), ["createDots", "forces"]);
+  assert.deepEqual(Object.keys(lib).sort(), ["createDots", "forces", "travels"]);
 });
 
 test("every ready-made force compiles", async () => {
@@ -179,7 +179,7 @@ test("every force and look in the guides compiles", async () => {
     const page = await browser.newPage();
     await page.goto(`${url}/tests/page.html`);
     await page.waitForFunction("window.ready");
-    const problems = await page.evaluate((code) => { const dots = createDots(c, { shape: "a", uniforms: { strength: 1, wind: [0, 0] } }); return code.map((code) => dots.set(code.includes("void look(") ? { look: code } : { force: code })); }, code);
+    const problems = await page.evaluate((code) => { const dots = createDots(c, { shape: "a", uniforms: { strength: 1, wind: [0, 0] } }); return code.map((code) => dots.set(code.includes("void look(") ? { look: code } : code.includes("vec3 travel(") ? { travel: code } : { force: code })); }, code);
     assert.deepEqual(problems, code.map(() => null), file);
     await page.close();
   }
@@ -636,6 +636,180 @@ test("the demo page works", async () => {
 });
 
 // On its own: without a graphics card this one keeps the whole computer busy.
+/** For the travels: `run`, on a page whose clock only moves when told to, so every look is at an exact moment. */
+const timed = (inside, given, options) => run(`(async (given) => {
+  const waiting = new Map();
+  let last = 0, clock = performance.now();
+  const real = requestAnimationFrame.bind(window);
+  window.requestAnimationFrame = (callback) => { waiting.set(++last, callback); return last; };
+  window.cancelAnimationFrame = (id) => waiting.delete(id);
+  window.frame = () => new Promise(real);
+  window.pass = async (seconds) => {
+    await frame(); await frame(); // new shapes wait for fonts
+    for (let i = Math.round(seconds * 60); i > 0; i--) { clock += 1000 / 60; const now = [...waiting.values()]; waiting.clear(); for (const callback of now) callback(clock); }
+  };
+  // The picture is only there until the next real frame, so it is drawn and read in one go.
+  window.now = (x, y, w, h) => {
+    dots.set({ uniforms: {} });
+    const copy = Object.assign(document.createElement("canvas"), { width: 400, height: 200 }).getContext("2d");
+    clock += 0.001; const now = [...waiting.values()]; waiting.clear(); for (const callback of now) callback(clock);
+    copy.drawImage(c, 0, 0, 400, 200);
+    const { data } = copy.getImageData(x, y, w, h);
+    let sum = 0; for (let i = 3; i < data.length; i += 4) sum += data[i];
+    return sum / 255 / (w * h);
+  };
+  return (${inside})(given);
+})(${JSON.stringify(given)})`, options);
+
+test("every travel leaves the old shape and ends exactly in the new one, where the force takes over", async () => {
+  const seen = await timed(async () => {
+    window.dots = createDots(c, { shape: box(20, 60, 80, 80), count: 1500 });
+    const out = {};
+    for (const name of Object.keys(travels)) {
+      dots.set({ shape: box(20, 60, 80, 80), travel: "" });
+      await pass(3);
+      const problem = dots.set({ shape: box(300, 60, 80, 80), travel: travels[name] });
+      await pass(1 / 60);
+      const start = now(20, 60, 80, 80);
+      await pass(2);
+      const end = [now(300, 60, 80, 80), now(0, 0, 290, 200)];
+      dots.point(340, 100);
+      await pass(1);
+      out[name] = { problem, start, end, pushed: now(330, 90, 20, 20) };
+      dots.point();
+    }
+    return out;
+  });
+  assert.deepEqual(Object.keys(seen), ["flight", "wave", "ring", "flip", "line", "write", "fade"]);
+  for (const [name, { problem, start, end, pushed }] of Object.entries(seen)) {
+    assert.equal(problem, null, name);
+    assert.ok(start > 0.4, `${name} starts at ${start}`);
+    assert.ok(end[0] > 0.45 && end[1] === 0, `${name} ends at ${end}`);
+    assert.ok(pushed < 0.05, `${name} leaves ${pushed} under the pointer`);
+  }
+});
+
+test("a travel of your own says where each dot is and how large, and is cut off after six seconds", async () => {
+  const [half, small, gone, home] = await timed(async () => {
+    const at = (x) => ({ places: [{ x, y: 100 }], size: 40 });
+    window.dots = createDots(c, { shape: at(50), travel: { code: `vec3 travel(vec2 from, vec2 home, float seed, float since) {
+      return since < 1.0 ? vec3(mix(from, home, 0.5), 1.0) : since < 2.0 ? vec3(home, 0.5) : vec3(from.x, 20.0, 1.0);
+    }` } });
+    dots.settle();
+    await pass(0.1);
+    dots.set({ shape: at(350) });
+    await pass(0.5);
+    const half = now(180, 80, 40, 40);
+    await pass(1);
+    const small = now(330, 80, 40, 40);
+    await pass(4);
+    const gone = now(330, 80, 40, 40);
+    await pass(3);
+    return [half, small, gone, now(330, 80, 40, 40)];
+  });
+  assert.ok(half > 0.7, `${half}`);
+  assert.ok(small > 0.15 && small < 0.25, `${small}`);
+  assert.ok(gone === 0 && home > 0.7, `${gone} ${home}`);
+});
+
+test("a mistake in a travel is reported by its own line, and the last good one stays", async () => {
+  const [problem, inForce, half] = await timed(async () => {
+    const good = "vec3 travel(vec2 from, vec2 home, float seed, float since) { return vec3(mix(from, home, 0.5), 1.0); }";
+    const at = (x) => ({ places: [{ x, y: 100 }], size: 40 });
+    window.dots = createDots(c, { shape: at(50), travel: good });
+    dots.settle();
+    const { message, ...problem } = dots.set({ travel: "\n\nvec3 travel(vec2 from, vec2 home, float seed, float since) {\n  return oops;\n}" });
+    const inForce = dots.set({ force: "\nvec2 force(vec2 pos, vec2 vel, vec2 home, vec2 pointer, float seed, float time) { return oops; }" });
+    dots.set({ shape: at(350) });
+    await pass(1);
+    return [{ ...problem, named: message.includes("oops") }, [inForce.line, inForce.in], now(180, 80, 40, 40)];
+  });
+  assert.deepEqual(problem, { line: 4, in: "travel", named: true });
+  assert.deepEqual(inForce, [2, "force"]);
+  assert.ok(half > 0.7, `${half}`);
+});
+
+test("a ring starts where the visitor has just pressed, and in the middle otherwise", async () => {
+  const [pressed, middle] = await timed(async () => {
+    const seen = [];
+    window.dots = createDots(c, { shape: box(0, 80, 400, 40), count: 3000, travel: travels.ring });
+    for (const press of [true, false]) {
+      dots.set({ shape: box(0, 80, 400, 40), travel: "" });
+      await pass(3);
+      if (press) document.body.dispatchEvent(new PointerEvent("pointerdown", { clientX: 0, clientY: 100, bubbles: true }));
+      else await wait(1100);
+      dots.set({ shape: box(0, 160, 400, 40), travel: travels.ring });
+      await pass(0.45);
+      seen.push([now(0, 85, 60, 30), now(170, 85, 60, 30), now(340, 85, 60, 30)]);
+    }
+    return seen;
+  });
+  assert.ok(pressed[0] < 0.15 && pressed[2] > 0.4, `${pressed}`);
+  assert.ok(middle[1] < 0.15 && middle[0] > 0.4 && middle[2] > 0.4, `${middle}`);
+});
+
+test("a travel can be cut short by the next one without a dot flying off", async () => {
+  const left = await timed(async () => {
+    window.dots = createDots(c, { shape: box(100, 60, 80, 80), count: 1500, travel: travels.fade });
+    await pass(3);
+    dots.set({ shape: box(220, 60, 80, 80) });
+    await pass(0.5); // half of the dots have jumped over just now
+    dots.set({ shape: box(160, 60, 80, 80) });
+    await pass(1 / 60);
+    return [now(0, 0, 400, 55), now(0, 145, 400, 55), now(0, 60, 95, 80), now(305, 60, 95, 80)];
+  });
+  assert.deepEqual(left, [0, 0, 0, 0]);
+});
+
+test("the loop goes on while a travel keeps every dot waiting, and rests after it", async () => {
+  const [moved, asleep] = await run(async () => {
+    let drawn = 0;
+    const real = WebGL2RenderingContext.prototype.drawArrays;
+    WebGL2RenderingContext.prototype.drawArrays = function (...a) { drawn++; return real.apply(this, a); };
+    const still = "vec2 force(vec2 pos, vec2 vel, vec2 home, vec2 pointer, float seed, float t) { return (home - pos) * 200.0 - vel * 28.0; }";
+    const dots = lib.createDots(c, { shape: box(0, 0, 100, 100), count: 200, force: still, travel: "vec3 travel(vec2 from, vec2 home, float seed, float since) { return vec3(since < 1.6 ? from : home, 1.0); }" });
+    await wait(200);
+    dots.settle();
+    dots.set({ shape: box(300, 0, 100, 100) });
+    await wait(1300);
+    const before = drawn;
+    await wait(200);
+    const moved = drawn > before;
+    for (let i = 0; i < 40; i++) { const at = drawn; await wait(150); if (drawn === at) return [moved, true]; }
+    return [moved, false];
+  });
+  assert.deepEqual([moved, asleep], [true, true]);
+});
+
+test("a canvas of another size is no reason to travel", async () => {
+  const away = await timed(async () => {
+    window.dots = createDots(c, { shape: box(100, 50, 200, 100), count: 1500, travel: "vec3 travel(vec2 from, vec2 home, float seed, float since) { return since < 3.0 ? vec3(20.0, 20.0, 1.0) : vec3(home, 1.0); }" });
+    await pass(4);
+    c.style.height = "190px";
+    await wait(100);
+    await pass(0.5);
+    return now(0, 0, 60, 45);
+  });
+  assert.equal(away, 0);
+});
+
+test("a loose travel lets paths cross, and every home still gets its dot", async () => {
+  const [tidy, loose] = await run(async () => {
+    const { homesOf, inOrder } = await import("../dist/shape.js");
+    const at = ({ data }, i) => [...new Float32Array(data, i * 16, 2)];
+    const one = homesOf(box(0, 0, 400, 200), 400, 200, 800, 1), two = homesOf(box(0, 0, 400, 200), 400, 200, 800, 1);
+    const sorted = (homes) => Array.from({ length: homes.count }, (_, i) => at(homes, i).join()).sort().join(" ");
+    return [0, 0.55].map((loose) => {
+      const homes = inOrder(one, two, loose);
+      let far = 0;
+      for (let i = 0; i < 800; i++) far += Math.abs(at(homes, i)[0] - at(one, i)[0]) / 800;
+      return { far, same: sorted(homes) === sorted(two) };
+    });
+  });
+  assert.ok(tidy.far < 12 && tidy.same, JSON.stringify(tidy));
+  assert.ok(loose.far > 40 && loose.far < 160 && loose.same, JSON.stringify(loose));
+});
+
 test("the count can grow to a million and shrink again", async () => {
   const [big, small] = await run(async () => {
     const dots = createDots(c, { shape: box(100, 50, 200, 100), count: 100 });

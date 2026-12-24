@@ -1,6 +1,6 @@
 {
   "name": "dotswarm",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Particle text and drawings for the web: up to millions of dots that form words, logos and shapes, morph between them, and react to the mouse. WebGL 2, no dependencies, React component included.",
   "keywords": [
     "particles",
