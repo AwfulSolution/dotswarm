@@ -1,10 +1,10 @@
 # dotswarm
 
-[![npm version](https://img.shields.io/npm/v/dotswarm?labelColor=10160b&color=a3e635)](https://www.npmjs.com/package/dotswarm)
-[![npm downloads](https://img.shields.io/npm/dm/dotswarm?labelColor=10160b&color=a3e635)](https://www.npmjs.com/package/dotswarm)
-[![Size, minified and gzipped](https://img.shields.io/bundlejs/size/dotswarm?label=gzipped&labelColor=10160b&color=a3e635)](https://bundlejs.com/?q=dotswarm)
-[![Build status](https://img.shields.io/github/actions/workflow/status/BrogrammerSimpletons/dotswarm/ci.yml?branch=main&labelColor=10160b&color=a3e635)](https://github.com/BrogrammerSimpletons/dotswarm/actions/workflows/ci.yml)
-[![MIT license](https://img.shields.io/npm/l/dotswarm?labelColor=10160b&color=a3e635)](https://github.com/BrogrammerSimpletons/dotswarm/blob/main/LICENSE)
+[![npm version](https://img.shields.io/npm/v/dotswarm)](https://www.npmjs.com/package/dotswarm)
+[![npm downloads](https://img.shields.io/npm/dm/dotswarm)](https://www.npmjs.com/package/dotswarm)
+[![Size, minified and gzipped](https://img.shields.io/bundlejs/size/dotswarm?label=gzipped)](https://bundlejs.com/?q=dotswarm)
+[![Build status](https://img.shields.io/github/actions/workflow/status/BrogrammerSimpletons/dotswarm/ci.yml?branch=main)](https://github.com/BrogrammerSimpletons/dotswarm/actions/workflows/ci.yml)
+[![MIT license](https://img.shields.io/npm/l/dotswarm)](https://github.com/BrogrammerSimpletons/dotswarm/blob/main/LICENSE)
 
 Particle text, logos, and images for websites. One line puts them on your page, and one function decides how every dot moves. Use a ready-made one, or write your own.
 
