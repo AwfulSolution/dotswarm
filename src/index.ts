@@ -37,6 +37,11 @@ export type DotsOptions = DotsSettings & {
   pointerTarget?: HTMLElement | Window | "window" | null;
   /** Upper limit for the pixel ratio of the canvas. Default 2. */
   maxPixelRatio?: number;
+  /**
+   * Whether to stop drawing once every dot stands still, until something changes. Costs nothing while the page is only
+   * being read. Forces and looks that go by the time never rest. Default true.
+   */
+  rest?: boolean;
   /** Called when a force or a look doesn't compile, and when the browser takes the graphics card away for good. */
   onProblem?: (problem: Problem) => void;
 };
@@ -60,12 +65,21 @@ const AWAY = [-1e4, -1e4] as const;
 /** Seconds in which the dots take on new colours. */
 const FADE = 0.6;
 
+/** Whether some code uses the time it is given, whatever it calls it. When in doubt, it does. */
+const goesByTime = (code: string, name: "force" | "look") => {
+  if (!code) return false;
+  const bare = code.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, " ");
+  const time = new RegExp(`\\b${name}\\s*\\(([^)]*)\\)\\s*\\{`).exec(bare)?.[1]?.split(",").at(-1)?.trim().split(/\s+/).at(-1);
+  if (!time || !/^\w+$/.test(time)) return true;
+  return /\b(since|df_\w+)\b/.test(bare) || bare.match(new RegExp(`\\b${time}\\b`, "g"))!.length > 1;
+};
+
 /**
  * Fills a canvas with dots that form a shape. The canvas needs a size from CSS.
  * Returns null where WebGL 2 is missing, so show something else then.
  */
 export function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dots | null {
-  const { pointerTarget: target = canvas, maxPixelRatio = 2, onProblem, ...first } = options;
+  const { pointerTarget: target = canvas, maxPixelRatio = 2, rest = true, onProblem, ...first } = options;
   const pointerTarget = target === "window" ? window : target;
   const now = { ...defaults, ...known(first) } as Required<DotsSettings>;
   let declarations = declarationsOf(now.uniforms);
@@ -74,6 +88,11 @@ export function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dot
 
   const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
   const stats = { fps: 0, ms: 0 };
+  let resting = false; // every dot stands still and nothing can move it until something changes
+  let changes = 0; // whatever could move a dot or change its look counts here
+  let askedAt = 0;
+  let askedOf = -1;
+  let finger: PointerEvent | null = null; // where the pointer was last seen, not yet looked into
   let pointer: readonly [number, number] = AWAY;
   let width = 0;
   let height = 0;
@@ -91,9 +110,11 @@ export function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dot
   let frames = 0;
   let spent = 0;
 
+  let lively = true; // the force or the look goes by the time, so there is never a last picture
   const compile = (force: string, look: string, declared: string) => {
     const problem = gpu ? gpu.code(force, look, declared) : null;
     if (problem) onProblem?.(problem);
+    else lively = goesByTime(force, "force") || goesByTime(look, "look");
     return problem;
   };
 
@@ -113,6 +134,7 @@ export function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dot
     places = homes;
     changed = time;
     if (!request) draw();
+    stir();
   };
 
   const frame = (at: number) => {
@@ -121,8 +143,24 @@ export function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dot
     last = at;
     time += dt;
     const start = performance.now();
-    gpu!.move(width, height, pointer, time, time - changed, dt, now.uniforms);
+    if (finger) {
+      const box = canvas.getBoundingClientRect();
+      pointer = [((finger.clientX - box.left) / box.width) * width, ((finger.clientY - box.top) / box.height) * height];
+      finger = null;
+    }
+    // Now and then the card is asked whether any dot still moves. Its answer takes a frame or two.
+    const ask = rest && !lively && time - changed > FADE && time - askedAt > 0.25;
+    if (ask) {
+      askedAt = time;
+      askedOf = changes;
+    }
+    gpu!.move(width, height, pointer, time, time - changed, dt, now.uniforms, undefined, ask);
     draw();
+    if (gpu!.answer() === false && askedOf === changes) {
+      pause();
+      resting = true;
+      return;
+    }
     spent += performance.now() - start;
     frames++;
     if (!since) since = at;
@@ -135,10 +173,20 @@ export function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dot
   };
 
   /** Nothing is worked out while the canvas is off the screen, the tab is in the background or motion is unwanted. */
-  const wake = () => {
+  const pause = () => {
     cancelAnimationFrame(request);
     request = last = since = frames = spent = stats.fps = stats.ms = 0;
+    resting = false;
+  };
+  const wake = () => {
+    pause();
     if (!gone && gpu && seen && !document.hidden && !calm.matches) request = requestAnimationFrame(frame);
+  };
+
+  /** Something has changed that may move the dots again. */
+  const stir = () => {
+    changes++;
+    if (resting) wake();
   };
 
   const fit = () => {
@@ -157,12 +205,15 @@ export function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dot
   };
 
   const follow = (event: Event) => {
-    const { clientX, clientY } = event as PointerEvent;
-    const box = canvas.getBoundingClientRect();
-    pointer = [((clientX - box.left) / box.width) * width, ((clientY - box.top) / box.height) * height];
+    // A mouse can report many times a frame. Its place on the canvas is only worked out when a frame needs it.
+    finger = event as PointerEvent;
+    stir();
   };
   const leave = () => {
+    finger = null;
+    if (pointer === AWAY) return;
     pointer = AWAY;
+    stir();
   };
   // A finger that lifts leaves too: it has no place on the screen any more.
   const lift = (event: Event) => {
@@ -227,23 +278,28 @@ export function createDots(canvas: HTMLCanvasElement, options: DotsOptions): Dot
       }
       Object.assign(now, next);
       if (["shape", "count", "dotSize", "color", "font", "weight", "align", "lineHeight"].some((key) => key in next)) void reshape();
-      // Nothing else would show the change while the dots stand still.
-      else if (!request) draw();
+      // Nothing else would show the change while there is no motion.
+      else if (!request && !resting) draw();
+      stir();
       return problem;
     },
     point(x, y) {
+      finger = null;
       pointer = x === undefined || y === undefined ? AWAY : [x, y];
+      stir();
     },
     settle() {
       if (!gpu || !places) return;
       gpu.homes(places, places, width, height, true);
       changed = time - FADE;
       draw();
+      stir();
     },
     shift(x, y) {
       if (!gpu || (!x && !y)) return;
       gpu.move(width, height, pointer, time, time - changed, 0, now.uniforms, [x, y]);
       if (!request) draw();
+      stir();
     },
     stats,
     destroy() {

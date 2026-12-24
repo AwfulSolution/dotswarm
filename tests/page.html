@@ -4,7 +4,8 @@
 <canvas id="c"></canvas>
 <script type="module">
 import * as lib from "../dist/index.js";
-Object.assign(window, lib);
+// These tests read the canvas at any time, so it has to be drawn all the time. `lib.createDots` is the real one.
+Object.assign(window, lib, { lib, createDots: (canvas, options) => lib.createDots(canvas, { rest: false, ...options }) });
 const c = document.getElementById("c");
 window.frame = () => new Promise(requestAnimationFrame);
 window.wait = (ms) => new Promise((done) => setTimeout(done, ms));

@@ -20,7 +20,8 @@
     <div class="controls">
       <label>Write something <textarea id="word" dir="auto" rows="2" maxlength="80" spellcheck="false" autocomplete="off">dotswarm</textarea></label>
       <label><span>Dots <b id="count">3,000</b></span> <input id="dots" type="range" min="0" max="1" step="0.005"></label>
-      <p><b id="fps">0</b> frames per second, <b id="ms">0</b> ms of JavaScript in each</p>
+      <p id="busy"><b id="fps">0</b> frames per second, <b id="ms">0</b> ms of JavaScript in each</p>
+      <p id="idle" hidden>Every dot stands still, so nothing is being drawn. Move the pointer over them.</p>
     </div>
   </section>
   <section class="code">

@@ -48,20 +48,33 @@ export function homesOf(draw: Draw, width: number, height: number, count: number
   if (!c) return null;
   draw(c, width, height);
   const { data: pixels } = c.getImageData(0, 0, width, height);
-  const colors = new Uint32Array(pixels.buffer);
-  const filled = (i: number) => pixels[i * 4 + 3]! > 127;
-  const inside: number[] = [];
-  for (let i = 0; i < width * height; i++) if (filled(i)) inside.push(i);
-  if (!inside.length) return null;
+  // As signed numbers a pixel is below zero when it is at least half opaque: its alpha is the highest byte.
+  const colors = new Int32Array(pixels.buffer);
+  let area = 0;
+  for (let i = 0; i < colors.length; i++) if (colors[i]! < 0) area++;
+  if (!area) return null;
 
-  let step = Math.sqrt(inside.length / count);
-  let spots: number[] = [];
+  let step = Math.sqrt(area / count);
+  let spots = new Float64Array(0);
+  let inside = new Uint32Array(0);
   if (step > 0.9) {
     // The count of grid points inside is only roughly `count`. Too many would leave holes, so the grid is widened until all fit.
+    const found = new Float64Array(count * 2);
     for (; ; step *= 1.01) {
-      spots = [];
-      for (let y = step / 2; y < height; y += step) for (let x = step / 2; x < width; x += step) if (filled(Math.floor(y) * width + Math.floor(x))) spots.push(x, y);
-      if (spots.length <= count * 2) break;
+      let at = 0;
+      search: for (let y = step / 2; y < height; y += step) {
+        const row = Math.floor(y) * width;
+        for (let x = step / 2; x < width; x += step) {
+          if (colors[row + Math.floor(x)]! >= 0) continue;
+          at += 2;
+          if (at > found.length) break search;
+          found[at - 2] = x;
+          found[at - 1] = y;
+        }
+      }
+      if (at > found.length) continue;
+      spots = found.subarray(0, at);
+      break;
     }
     // Shuffled, so that any part of the list covers the whole shape evenly.
     for (let i = spots.length / 2 - 1; i > 0; i--) {
@@ -71,9 +84,15 @@ export function homesOf(draw: Draw, width: number, height: number, count: number
     }
   }
 
+  // Too small for a grid: any pixel of the shape will do.
+  if (!spots.length) {
+    inside = new Uint32Array(area);
+    for (let i = 0, at = 0; i < colors.length; i++) if (colors[i]! < 0) inside[at++] = i;
+  }
+
   const data = new ArrayBuffer(count * HOME_BYTES);
   const places = new Float32Array(data);
-  const tints = new Uint32Array(data);
+  const tints = new Int32Array(data);
   const grid = spots.length / 2;
   for (let i = 0; i < count; i++) {
     let x: number;
@@ -88,7 +107,7 @@ export function homesOf(draw: Draw, width: number, height: number, count: number
     }
     places[i * 4] = x;
     places[i * 4 + 1] = y;
-    tints[i * 4 + 2] = tints[i * 4 + 3] = (colors[Math.floor(y) * width + Math.floor(x)]! | 0xff000000) >>> 0;
+    tints[i * 4 + 2] = tints[i * 4 + 3] = colors[Math.floor(y) * width + Math.floor(x)]! | 0xff000000;
   }
   return { data, count, radius: Math.max(0.35, step * 0.42) * dotSize };
 }
@@ -107,14 +126,33 @@ export function homesAt({ places, size }: Places): Homes | null {
   return { data, count: places.length, radius: size / 2 };
 }
 
-/** With more dots than this, sorting them would hold up the page. */
+/** With more dots than this, sorting them would hold up the page. The number has to fit in 20 bits, see `sorted`. */
 const ORDERED = 200_000;
 
+/**
+ * Sorts dots by one of their coordinates; those that are level keep their order. The coordinate's bits and the dot's
+ * number go into one number together, because plain numbers sort many times faster than anything with a comparison.
+ */
+const sorted = (coordinates: Uint32Array, axis: 0 | 1, order: Uint32Array) => {
+  const keys = new Float64Array(order.length);
+  for (let i = 0; i < order.length; i++) {
+    const bits = coordinates[order[i]! * 4 + axis]!;
+    // The bits of a float sort like the float itself, once those of negative ones are turned round.
+    keys[i] = (bits >>> 31 ? ~bits >>> 0 : (bits | 0x80000000) >>> 0) * 0x100000 + i;
+  }
+  keys.sort();
+  const before = order.slice();
+  for (let i = 0; i < order.length; i++) order[i] = before[keys[i]! % 0x100000]!;
+};
+
 /** The first `n` dots, column by column from the left, and from top to bottom in each. Every column has the same number of dots. */
-const columns = (places: Float32Array, n: number): Uint32Array => {
-  const order = Uint32Array.from({ length: n }, (_, i) => i).sort((a, b) => places[a * 4]! - places[b * 4]!);
+const columns = (homes: ArrayBuffer, n: number): Uint32Array => {
+  const coordinates = new Uint32Array(homes);
+  const order = new Uint32Array(n);
+  for (let i = 0; i < n; i++) order[i] = i;
+  sorted(coordinates, 0, order);
   const size = Math.ceil(Math.sqrt(n));
-  for (let i = 0; i < n; i += size) order.subarray(i, i + size).sort((a, b) => places[a * 4 + 1]! - places[b * 4 + 1]!);
+  for (let i = 0; i < n; i += size) sorted(coordinates, 1, order.subarray(i, i + size));
   return order;
 };
 
@@ -125,10 +163,10 @@ const columns = (places: Float32Array, n: number): Uint32Array => {
 export function inOrder(before: Homes, next: Homes): Homes {
   const n = Math.min(before.count, next.count);
   if (!n || n > ORDERED) return next;
-  const from = columns(new Float32Array(before.data), n);
-  const to = columns(new Float32Array(next.data), n);
+  const from = columns(before.data, n);
+  const to = columns(next.data, n);
   const old = new Uint32Array(next.data);
   const data = old.slice();
-  for (let i = 0; i < n; i++) data.set(old.subarray(to[i]! * 4, to[i]! * 4 + 4), from[i]! * 4);
+  for (let i = 0; i < n; i++) for (let k = 0; k < 4; k++) data[from[i]! * 4 + k] = old[to[i]! * 4 + k]!;
   return { ...next, data: data.buffer };
 }

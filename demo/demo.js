@@ -96,7 +96,11 @@ $("dots").oninput = () => {
   showCount(count);
   dots?.set({ count });
 };
+let quiet = 0; // for how many looks in a row no frame has been drawn; the first one after a change has none to count yet
 setInterval(() => {
+  quiet = dots?.stats.fps ? 0 : quiet + 1;
+  $("busy").hidden = !!dots && quiet > 2 && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  $("idle").hidden = !$("busy").hidden;
   $("fps").textContent = (dots?.stats.fps ?? 0).toFixed(0);
   $("ms").textContent = (dots?.stats.ms ?? 0).toFixed(2);
 }, 500);

@@ -32,26 +32,34 @@ uniform vec2 df_shifted;
 uniform float df_time;
 uniform float df_dt;
 uniform float since;
+uniform bool df_watch;
 vec2 from;
 ${declarations}
 #line 1
 `;
 const SEED = "float((uint(gl_VertexID) * 2654435761u) >> 8) / 16777216.0";
+// Whatever the force comes up with, a dot that is lost starts again from home: NaN fails every comparison.
+// While `df_watch` is on, only dots that still move are put where the card can see them.
 const AFTER = `
 void main() {
   float seed = ${SEED};
   from = df_from + df_shifted;
-  vec2 v = df_state.zw + force(df_state.xy, df_state.zw, df_home, df_pointer, seed, df_time) * df_dt;
+  vec2 a = force(df_state.xy, df_state.zw, df_home, df_pointer, seed, df_time);
+  vec2 v = df_state.zw + a * df_dt;
   float speed = length(v);
   if (speed > 6000.0) v *= 6000.0 / speed;
   vec2 p = df_state.xy + v * df_dt + df_shift;
-  // Whatever the force comes up with, a dot that is lost starts again from home. NaN fails every comparison.
   bool fine = abs(p.x) < 1e5 && abs(p.y) < 1e5 && abs(v.x) < 1e5 && abs(v.y) < 1e5;
   df_next = fine ? vec4(p, v) : vec4(df_home, 0.0, 0.0);
+  if (df_watch) {
+    gl_Position = fine && dot(v, v) < 0.0025 && dot(a, a) < 0.0625 ? vec4(2.0, 2.0, 0.0, 1.0) : vec4(0.0, 0.0, 0.0, 1.0);
+    gl_PointSize = 2.0;
+  }
 }`;
 const NOTHING = `#version 300 es
 precision lowp float; out vec4 c; void main() { c = vec4(0.0); }`;
 const PLAIN = "void look(inout vec4 color, inout float size, vec2 pos, float seed, float time) {}";
+// What can't be seen is left out.
 const drawOf = (declarations: string, look: string) => `#version 300 es
 precision highp float;
 layout(location = 0) in vec4 df_state;
@@ -71,7 +79,6 @@ void main() {
   df_soft = max(0.0, size) * 0.5 * df_ratio;
   df_width = ceil(df_soft * 2.0 + 2.0);
   df_tint = clamp(color, 0.0, 1.0);
-  // What can't be seen is left out.
   gl_Position = df_tint.a > 0.0 && df_soft > 0.0 ? vec4(df_state.x / resolution.x * 2.0 - 1.0, 1.0 - df_state.y / resolution.y * 2.0, 0.0, 1.0) : vec4(2.0, 2.0, 0.0, 1.0);
   gl_PointSize = df_width;
 }`;
@@ -148,6 +155,13 @@ export function createGpu(canvas: HTMLCanvasElement) {
   const running = { force: "", look: drawOf("", "") }; // the whole source of both
 
   type Side = { state: WebGLBuffer; reads: WebGLVertexArrayObject; writes: WebGLTransformFeedback };
+  // Nothing else draws on this canvas, so these stay as they are.
+  gl.clearColor(0, 0, 0, 0);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+  const watch = gl.createQuery();
+  let asked = false;
   const homes = gl.createBuffer();
   const starts = gl.createBuffer(); // the state every dot was in when the shape last changed
   let sides: Side[] = [];
@@ -288,9 +302,16 @@ export function createGpu(canvas: HTMLCanvasElement) {
       }
       mark();
     },
-    /** Moves the dots by one step, and besides that by `shift`, in pixels. */
-    move(width: number, height: number, pointer: readonly [number, number], time: number, since: number, dt: number, uniforms: Uniforms, shift: readonly [number, number] = [0, 0]) {
+    /** What the last `ask` has found: whether any dot was still moving. Undefined until the card has answered. */
+    answer(): boolean | undefined {
+      if (!asked || !gl.getQueryParameter(watch, gl.QUERY_RESULT_AVAILABLE)) return undefined;
+      asked = false;
+      return !!gl.getQueryParameter(watch, gl.QUERY_RESULT);
+    },
+    /** Moves the dots by one step, and besides that by `shift`, in pixels. `ask` also looks whether any of them still moves. */
+    move(width: number, height: number, pointer: readonly [number, number], time: number, since: number, dt: number, uniforms: Uniforms, shift: readonly [number, number] = [0, 0], ask = false) {
       if (!moving || !count) return;
+      const looks = ask && !asked;
       const { program, at, give } = moving;
       gl.useProgram(program);
       gl.uniform2f(at("resolution"), width, height);
@@ -300,15 +321,23 @@ export function createGpu(canvas: HTMLCanvasElement) {
       gl.uniform1f(at("df_time"), time);
       gl.uniform1f(at("since"), since);
       gl.uniform1f(at("df_dt"), dt);
+      gl.uniform1i(at("df_watch"), looks ? 1 : 0);
       give(uniforms);
       gl.bindVertexArray(sides[now]!.reads);
-      gl.enable(gl.RASTERIZER_DISCARD);
+      if (looks) {
+        gl.colorMask(false, false, false, false);
+        gl.beginQuery(gl.ANY_SAMPLES_PASSED_CONSERVATIVE, watch);
+      } else gl.enable(gl.RASTERIZER_DISCARD);
       gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, sides[1 - now]!.writes);
       gl.beginTransformFeedback(gl.POINTS);
       gl.drawArrays(gl.POINTS, 0, count);
       gl.endTransformFeedback();
       gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null);
-      gl.disable(gl.RASTERIZER_DISCARD);
+      if (looks) {
+        gl.endQuery(gl.ANY_SAMPLES_PASSED_CONSERVATIVE);
+        gl.colorMask(true, true, true, true);
+        asked = true;
+      } else gl.disable(gl.RASTERIZER_DISCARD);
       gl.bindVertexArray(null);
       now = 1 - now;
       shifted = [shifted[0] + shift[0], shifted[1] + shift[1]];
@@ -316,12 +345,9 @@ export function createGpu(canvas: HTMLCanvasElement) {
     /** `fade` goes from 0, the colours and the size before the last change, to 1, the new ones. */
     draw(width: number, height: number, ratio: number, fade: number, time: number, since: number, uniforms: Uniforms) {
       gl.viewport(0, 0, canvas.width, canvas.height);
-      gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
       if (!count || !drawing) return;
       const { program, at, give } = drawing;
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.useProgram(program);
       gl.uniform2f(at("resolution"), width, height);
       shown = radiusBefore + (radius - radiusBefore) * fade;
@@ -340,6 +366,7 @@ export function createGpu(canvas: HTMLCanvasElement) {
       drop(sides);
       sides = [];
       count = room = 0;
+      gl.deleteQuery(watch);
       gl.deleteBuffer(homes);
       gl.deleteBuffer(starts);
       if (drawing) gl.deleteProgram(drawing.program);

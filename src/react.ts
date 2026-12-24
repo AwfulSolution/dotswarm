@@ -19,7 +19,7 @@ const same = (a: unknown, b: unknown) => a === b || (typeof a === "object" && ty
  * at any time. Keep a drawing function outside the component or in `useCallback`: a new function counts as a new shape.
  */
 export function Dots(props: DotsProps): ReactNode {
-  const { shape, count, force, look, uniforms, dotSize, color, font, weight, align, lineHeight, pointerTarget, maxPixelRatio, onProblem, onReady, fallback = null, style, ...rest } = props;
+  const { shape, count, force, look, uniforms, dotSize, color, font, weight, align, lineHeight, pointerTarget, maxPixelRatio, rest, onProblem, onReady, fallback = null, style, ...others } = props;
   const settings: DotsSettings = { shape, ...defaults, ...known({ count, force, look, uniforms, dotSize, color, font, weight, align, lineHeight }) };
   const canvas = useRef<HTMLCanvasElement>(null);
   const dots = useRef<Handle | null>(null);
@@ -38,7 +38,7 @@ export function Dots(props: DotsProps): ReactNode {
 
   useEffect(() => {
     const now = latest.current;
-    const made = createDots(canvas.current!, { ...now.settings, ...known({ pointerTarget, maxPixelRatio }), onProblem: (problem) => latest.current.onProblem?.(problem) });
+    const made = createDots(canvas.current!, { ...now.settings, ...known({ pointerTarget, maxPixelRatio, rest }), onProblem: (problem) => latest.current.onProblem?.(problem) });
     if (!made) {
       setMissing(true);
       return;
@@ -50,13 +50,13 @@ export function Dots(props: DotsProps): ReactNode {
       dots.current = null;
       made.destroy();
     };
-  }, [pointerTarget, maxPixelRatio]);
+  }, [pointerTarget, maxPixelRatio, rest]);
 
   if (missing) return fallback;
   return createElement("canvas", {
     role: "img",
     "aria-label": typeof shape === "string" ? shape.replace(/\s+/g, " ") : undefined,
-    ...rest,
+    ...others,
     ref: canvas,
     style: { display: "block", width: "100%", height: "100%", ...style },
   });

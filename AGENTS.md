@@ -5,7 +5,7 @@ To use the library in another project, read [llms.txt](./llms.txt). This file is
 ## Commands
 
 - `npm run build`: compiles `src` to `dist`. The demo and the tests use `dist`.
-- `npm test`: builds, then runs everything in headless Chromium (about 15 seconds). Needs `npx playwright install chromium` once.
+- `npm test`: builds, then runs everything in headless Chromium (about 30 seconds). Needs `npx playwright install chromium` once.
 - `npm run demo`: builds and serves http://localhost:4173/demo/.
 
 ## Where things are
@@ -16,6 +16,7 @@ To use the library in another project, read [llms.txt](./llms.txt). This file is
 - `src/forces.ts`: the ready-made forces.
 - `src/defaults.ts`: the default settings, shared by `index.ts` and `react.ts`.
 - `demo/scenes.js`: the scenes of the demo page. `.github/workflows/demo.yml` puts the page online after every push to `main`.
+- `src/crowd.ts` and `src/painter.ts`: the entry `dotswarm/crowd`, dots moved by JavaScript. They share nothing with the files above.
 - `src/react.ts`: the `<Dots>` component, exported as `dotswarm/react`. The only file that may import React.
 
 ## How a frame works
@@ -30,6 +31,8 @@ Each dot has a state (`x, y, vx, vy` as floats) and a home (`x, y` as floats, th
 - NaN and runaway dots go home. Shader changes must keep that check.
 - `destroy()` frees every WebGL object and listener but keeps the context, so the canvas can be used again (React Strict Mode does that).
 - A buffer that transform feedback writes to may not be bound anywhere else at that time.
+- When no dot moves, nothing runs: every 0.25 s `move()` also asks the graphics card (an occlusion query) whether a dot is still moving, and the loop stops when none is. Whatever can move a dot has to call `stir()` in `index.ts`.
+- `src/crowd.ts` has to stay exact: a site relies on its numbers. A change for speed gives the same ones.
 - Reduced motion means one still picture: no loop, no force.
 - A change to the API also goes into `README.md`, `llms.txt`, and the types' comments. The tests compile every `glsl` block in both guides.
 - Every fix gets a test that fails without it.

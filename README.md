@@ -13,7 +13,7 @@ When you want something of your own, write the function. It runs on the graphics
 
 - WebGL 2, up to millions of dots. JavaScript only sends the pointer and the time.
 - Forces are plain GLSL text, so they can be changed while they run. A typo gets you the line and the compiler's message, and the last good force keeps running.
-- 9 KB gzipped, no dependencies, types included. A React component comes with it.
+- 7 KB minified and gzipped, no dependencies, types included. A React component comes with it.
 - Stops working when it is off screen or in a background tab, and shows a still picture to people who asked for less motion.
 
 ## Install
@@ -140,6 +140,37 @@ dots.set({
 });
 ```
 
+## Move the dots yourself
+
+The force runs on the graphics card, so JavaScript never knows where a dot is. When you need to know, for a few thousand dots, `dotswarm/crowd` moves them in JavaScript instead. Every dot takes its own bowed path to its next spot and wanders a little on the way. They move the way the dots on the main page of [brogrammers.lol](https://brogrammers.lol) do.
+
+```js
+import { createCrowd, createPainter } from "dotswarm/crowd";
+
+const ratio = devicePixelRatio;
+canvas.width = canvas.clientWidth * ratio;
+canvas.height = canvas.clientHeight * ratio;
+
+const painter = createPainter(canvas); // null where the canvas can't be drawn on
+const crowd = createCrowd(400);
+const row = (y) => Array.from({ length: 400 }, (_, i) => ({ x: 10 + i, y, size: 4 }));
+crowd.put(row(20)); // there at once
+crowd.send(row(120), { wander: 6 }); // on their way
+
+let last = performance.now();
+let due = 0;
+requestAnimationFrame(function frame(now) {
+  // 60 steps a second, whatever the display does.
+  for (due = Math.min(4, due + (now - last) / (1000 / 60)), last = now; due >= 1; due--) crowd.step();
+  painter.begin(ratio);
+  crowd.each(due, (i, x, y, size) => painter.dot(x, y, size, 0x101113));
+  painter.end();
+  requestAnimationFrame(frame);
+});
+```
+
+The painter works on its own too, for dots you move in any other way. It draws with the graphics card, or with `renderer: "pixels"` straight into the picture, which suits small screens.
+
 ## All options
 
 | Option | Default | |
@@ -155,11 +186,12 @@ dots.set({
 | `lineHeight` | `1.15` | distance between lines, relative to the font size |
 | `pointerTarget` | the canvas | where the pointer is followed: an element, `window` (or `"window"`), or `null` |
 | `maxPixelRatio` | `2` | lower it to save work on sharp screens |
+| `rest` | `true` | stop drawing while every dot stands still. Forces and looks that go by the time never rest |
 | `onProblem` | | called with `{ line, message, in }` when a force or a look doesn't compile |
 
-The last three are only for `createDots`. The rest also work with `dots.set()`, which returns the problem with a new force or look, or `null`.
+The last four are only for `createDots`. The rest also work with `dots.set()`, which returns the problem with a new force or look, or `null`.
 
-`dots.point(x, y)` moves the pointer yourself, and `dots.point()` takes it away. `dots.settle()` puts every dot in its place at once. `dots.shift(x, y)` moves all dots but not the shape, for when the canvas itself has moved. `dots.stats` has `fps` and `ms`, the JavaScript time per frame.
+`dots.point(x, y)` moves the pointer yourself, and `dots.point()` takes it away. `dots.settle()` puts every dot in its place at once. `dots.shift(x, y)` moves all dots but not the shape, for when the canvas itself has moved. `dots.stats` has `fps` and `ms`, the JavaScript time per frame; both are 0 while the dots rest.
 
 ## React
 

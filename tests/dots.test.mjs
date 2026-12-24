@@ -17,14 +17,14 @@ after(async () => {
 });
 
 /** Runs `inside` in a fresh page and fails on any error the page logs. */
-const run = async (inside, options = {}) => {
+const run = async (inside, options = {}, given = undefined) => {
   const page = await browser.newPage(options);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => { if (["error", "warning"].includes(message.type()) && !/favicon|404|GPU stall|CONTEXT_LOST/.test(message.text())) errors.push(message.text()); });
   await page.goto(`${url}/tests/page.html`);
   await page.waitForFunction("window.ready");
-  const result = await page.evaluate(inside);
+  const result = await page.evaluate(inside, given);
   await page.close();
   assert.deepEqual(errors, []);
   return result;
@@ -453,6 +453,160 @@ test("changes show without motion too", async () => {
   assert.notEqual(none, plain);
   assert.equal(again, plain);
   await page.close();
+});
+
+test("a crowd wanders to its spots and stands exactly on them", async () => {
+  const { createCrowd } = await import("../dist/crowd.js");
+  const spots = (x) => Array.from({ length: 50 }, (_, i) => ({ x: x + i, y: i * 2, size: i % 2 ? 4 : 0 }));
+  const read = (crowd) => { const out = []; crowd.each(1, (i, x, y, size) => out.push({ x, y, size })); return out; };
+  const crowd = createCrowd(50);
+  crowd.put(spots(0));
+  assert.deepEqual(read(crowd), spots(0));
+  crowd.send(spots(300), { wander: 5 });
+  assert.ok(crowd.progress === 0 && !crowd.settled);
+  for (let i = 0; i < 45; i++) crowd.step();
+  const half = read(crowd);
+  assert.ok(half.some(({ x }, i) => x - i > 20 && x - i < 280), "on their way");
+  assert.ok(half.some(({ x, y }, i) => Math.abs(y - i * 2) > 1), "off the straight line");
+  // Another journey in the middle of this one starts from where the dots are.
+  crowd.send(spots(600));
+  read(crowd).forEach((dot, i) => assert.ok(Math.hypot(dot.x - half[i].x, dot.y - half[i].y) < 0.01));
+  let steps = 0;
+  while (crowd.moving && steps < 400) { crowd.step(); steps++; }
+  assert.ok(steps >= 120 && steps < 200, `${steps}`);
+  read(crowd).forEach((dot, i) => assert.ok(Math.hypot(dot.x - 600 - i, dot.y - i * 2) < 0.2 && dot.size === (i % 2 ? 4 : 0)));
+  assert.equal(crowd.step(), false);
+  assert.throws(() => crowd.send(spots(0).slice(1)), /50 dots/);
+});
+
+test("dots put down in the middle of a change wander as widely as they are told", async () => {
+  const { createCrowd } = await import("../dist/crowd.js");
+  const far = (wide) => {
+    const crowd = createCrowd(300);
+    const spots = Array.from({ length: 300 }, () => ({ x: 0, y: 0, size: 1 }));
+    crowd.put(spots);
+    crowd.send(spots, { wander: 1 });
+    crowd.step();
+    crowd.put(spots, wide);
+    for (let i = 0; i < 30; i++) crowd.step();
+    let sum = 0;
+    crowd.each(1, (i, x, y) => { sum += Math.hypot(x, y); });
+    return sum / 300;
+  };
+  const [narrow, wide] = [far(undefined), far(10)];
+  assert.ok(wide > narrow * 5, `${narrow} ${wide}`);
+});
+
+test("every painter draws a dot of the right size, place and colour", async () => {
+  for (const renderer of ["webgl", "pixels", "sprites"]) {
+    const [on, off, name] = await run(async (renderer) => {
+      const { createPainter } = await import("../dist/crowd.js");
+      c.width = 400; c.height = 200;
+      const painter = createPainter(c, { renderer });
+      const draw = () => { painter.begin(1, 100, 10); painter.dot(200, 50, 40, 0xff8000); painter.end(); };
+      const read = () => { const copy = Object.assign(document.createElement("canvas"), { width: 400, height: 200 }).getContext("2d"); draw(); copy.drawImage(c, 0, 0); return copy; };
+      const sum = (x, y, w, h) => { const { data } = read().getImageData(x, y, w, h); let a = 0; for (let i = 3; i < data.length; i += 4) a += data[i] / 255; return [a, [...read().getImageData(300, 60, 1, 1).data]]; };
+      return [sum(270, 30, 60, 60), sum(0, 0, 270, 200), painter.renderer];
+    }, {}, renderer);
+    assert.equal(name, renderer);
+    assert.ok(Math.abs(on[0] / (Math.PI * 400) - 1) < 0.03, `${renderer} ${on[0]}`);
+    assert.deepEqual(on[1], [255, 128, 0, 255], renderer);
+    assert.equal(off[0], 0, renderer);
+  }
+});
+
+test("a painter asks for a new picture when the graphics card comes back, and can draw it", async () => {
+  const lit = await run(async () => {
+    const { createPainter } = await import("../dist/crowd.js");
+    c.width = 400; c.height = 200;
+    const lose = () => c.getContext("webgl").getExtension("WEBGL_lose_context");
+    const draw = () => { painter.begin(1); painter.dot(200, 100, 40, 0xff8000); painter.end(); const p = new Uint8Array(4); const gl = c.getContext("webgl"); gl.readPixels(200, 100, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, p); return [...p]; };
+    let back;
+    const restored = new Promise((done) => { back = done; });
+    const painter = createPainter(c, { onRestore: () => back(draw()) });
+    const before = draw();
+    const card = lose();
+    card.loseContext();
+    await wait(50);
+    draw(); // nothing to draw on, and no error
+    card.restoreContext();
+    return [before, await restored];
+  });
+  assert.deepEqual(lit, [[255, 128, 0, 255], [255, 128, 0, 255]]);
+});
+
+test("the loop stops when every dot stands still, and goes on when something changes", async () => {
+  // Each change gets a canvas of its own, all at the same time: every one has to fall asleep, wake up, and fall asleep again.
+  const seen = await run(async () => {
+    const drawn = new Map(); // how often each canvas was drawn on
+    const proto = WebGL2RenderingContext.prototype;
+    const real = proto.drawArrays;
+    proto.drawArrays = function (...a) { drawn.set(this.canvas, (drawn.get(this.canvas) ?? 0) + 1); return real.apply(this, a); };
+    const asleep = async (canvas) => { const before = drawn.get(canvas); await wait(150); return drawn.get(canvas) === before; };
+    const sleeps = async (canvas) => { for (let i = 0; i < 80; i++) if (await asleep(canvas)) return true; return false; };
+    const force = `vec2 force(vec2 pos, vec2 vel, vec2 home, vec2 pointer, float seed, float time) {
+      // time is only named here, and in the line above
+      vec2 away = pos - pointer;
+      return (home + vec2(by, 0.0) - pos) * 200.0 - vel * 28.0 + away * exp(-dot(away, away) / 5000.0) * 60.0;
+    }`;
+    const changes = {
+      point: (dots) => dots.point(200, 100),
+      mouse: (dots, canvas) => { const box = canvas.getBoundingClientRect(); canvas.dispatchEvent(new PointerEvent("pointermove", { clientX: box.x + 150, clientY: box.y + 90 })); },
+      uniform: (dots) => dots.set({ uniforms: { by: 30 } }),
+      shift: (dots) => dots.shift(20, 0),
+      shape: (dots) => dots.set({ shape: box(0, 0, 50, 50) }),
+      size: (dots, canvas) => { canvas.style.width = "300px"; },
+      settle: (dots) => { dots.point(200, 100); dots.settle(); },
+    };
+    const out = Object.fromEntries(await Promise.all(Object.entries(changes).map(async ([name, change]) => {
+      const canvas = document.createElement("canvas");
+      canvas.style.cssText = "width: 200px; height: 100px";
+      document.body.prepend(canvas);
+      const dots = lib.createDots(canvas, { shape: box(50, 25, 100, 50), count: 200, uniforms: { by: 0 }, force });
+      const first = await sleeps(canvas);
+      const { fps } = dots.stats;
+      change(dots, canvas);
+      const again = !(await asleep(canvas));
+      return [name, [first, fps, again, await sleeps(canvas)]];
+    })));
+    const dots = lib.createDots(c, { shape: box(100, 50, 200, 100), count: 200, look: "void look(inout vec4 color, inout float size, vec2 pos, float seed, float t) { size *= 1.0 + 0.2 * sin(t); }" });
+    await wait(1500);
+    out.byTime = !(await asleep(c));
+    dots.destroy();
+    return out;
+  });
+  const fine = [true, 0, true, true];
+  assert.deepEqual(seen, { point: fine, mouse: fine, uniform: fine, shift: fine, shape: fine, size: fine, settle: fine, byTime: true });
+});
+
+test("a crowd at rest says there is something new to draw only until it has been read", async () => {
+  const { createCrowd } = await import("../dist/crowd.js");
+  const crowd = createCrowd(2);
+  const read = () => { const out = []; crowd.each(1, (i, x, y, size) => out.push([x, y, size])); return out; };
+  crowd.put([1, 2, 3, 4, 5, 6]);
+  while (crowd.moving) crowd.step();
+  read();
+  assert.deepEqual([crowd.step(), crowd.moving], [false, false]);
+  crowd.put([7, 8, 9, 4, 5, 6]);
+  assert.deepEqual([crowd.step(), crowd.step()], [true, true]);
+  assert.deepEqual(read(), [[7, 8, 9], [4, 5, 6]]);
+  assert.equal(crowd.step(), false);
+  crowd.put([1, 1, 1, 2, 2, 2]);
+  read(); // drawn at once, so the next step has nothing to add
+  assert.equal(crowd.step(), false);
+  crowd.shift(10, 0);
+  assert.equal(crowd.step(), true);
+  assert.deepEqual(read(), [[11, 1, 1], [12, 2, 2]]);
+});
+
+test("a crowd takes its spots as a flat list too", async () => {
+  const { createCrowd } = await import("../dist/crowd.js");
+  const read = (crowd) => { const out = []; crowd.each(1, (i, x, y, size) => out.push([x, y, size])); return out; };
+  const [one, two] = [createCrowd(2), createCrowd(2)];
+  one.put([{ x: 1, y: 2, size: 3 }, { x: 4, y: 5, size: 6 }]);
+  two.put(Float64Array.of(1, 2, 3, 4, 5, 6));
+  assert.deepEqual(read(one), read(two));
+  assert.throws(() => two.send([1, 2, 3]), /2 dots/);
 });
 
 test("the demo page works", async () => {

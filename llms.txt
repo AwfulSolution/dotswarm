@@ -43,6 +43,7 @@ type DotsSettings = {                      // createDots() and dots.set()
 type DotsOptions = DotsSettings & {        // createDots() only
   pointerTarget?: HTMLElement | Window | "window" | null; // default: the canvas
   maxPixelRatio?: number;                  // default 2
+  rest?: boolean;                          // default true: no drawing while every dot stands still. Never happens when the force or the look uses its time
   onProblem?: (problem: Problem) => void;
 };
 type Draw = (context: CanvasRenderingContext2D, width: number, height: number) => void; // CSS pixels
@@ -96,6 +97,38 @@ void look(inout vec4 color, inout float size, vec2 pos, float seed, float time) 
 }
 ```
 
+## dotswarm/crowd: when JavaScript has to know where the dots are
+
+A separate entry for up to a few thousand dots. No WebGL 2 needed. You run the loop and size the canvas yourself.
+
+```ts
+import { createCrowd, createPainter } from "dotswarm/crowd";
+
+type Spot = { x: number; y: number; size: number }; // size = diameter in CSS pixels, 0 = not to be seen
+type FlatSpots = Float64Array | Float32Array | readonly number[]; // x, y, size, x, y, size ... Quicker for thousands of dots
+function createCrowd(count: number, options?: { travel?: number; late?: number; calm?: number }): Crowd; // in steps: 72, 22, 26
+type Crowd = {
+  send(spots: readonly Spot[] | FlatSpots, journey?: { pace?: number; bend?: number; wander?: number; pull?: number; keep?: number }): void; // 1, 0.3, 0, 0.14, 0.7
+  put(spots: readonly Spot[] | FlatSpots, wander?: number): void; // there at once
+  shift(dx: number, dy: number): void;     // moves the dots, not the spots. Call it right before send()
+  step(): boolean;                         // 1/60 s. True when there is something new to draw
+  each(share: number, put: (i: number, x: number, y: number, size: number) => void): void; // share 0 to 1: between the last two steps
+  readonly count: number; readonly x: Float64Array; readonly y: Float64Array;
+  readonly progress: number;               // 0 = just set off, 1 and more = calm
+  readonly settled: boolean; readonly moving: boolean;
+};
+function createPainter(canvas: HTMLCanvasElement, options?: { renderer?: "webgl" | "pixels" | "sprites"; onRestore?: () => void }): Painter | null;
+type Painter = {
+  readonly renderer: "webgl" | "pixels" | "sprites";
+  begin(ratio: number, left?: number, top?: number): void; // canvas pixels per CSS pixel; where dots are counted from
+  dot(x: number, y: number, size: number, color: number): void; // color = 0xRRGGBB
+  end(): void;
+  destroy(): void;
+};
+```
+
+`send()` and `put()` need at least `count` spots; the same index is always the same dot. With `prefers-reduced-motion`, use `put()` and draw once.
+
 ## Rules
 
 1. Give the canvas a width and height in CSS. Never set its `width` and `height` attributes; the library does that.
@@ -107,9 +140,10 @@ void look(inout vec4 color, inout float size, vec2 pos, float seed, float time) 
 7. Don't use the canvas for a 2D context or another library as well.
 8. Give the canvas `role="img"` and an `aria-label`. If the text is a heading, keep a real heading in the page.
 9. If other elements cover the canvas, pass `pointerTarget: window`.
-10. With `prefers-reduced-motion` the shape is shown still, no force runs, and `stats` stays 0. This is on purpose.
-11. `set()` merges `uniforms` with the earlier ones; a uniform can't be removed.
-12. A force or look that doesn't compile is not used. Its `Problem` is returned by `set()` and passed to `onProblem`; the last good force keeps running.
+10. A canvas can only be read (`drawImage`, `toDataURL`) right after it was drawn. While the dots rest nothing is drawn; pass `rest: false` if you read it.
+11. With `prefers-reduced-motion` the shape is shown still, no force runs, and `stats` stays 0. This is on purpose.
+12. `set()` merges `uniforms` with the earlier ones; a uniform can't be removed.
+13. A force or look that doesn't compile is not used. Its `Problem` is returned by `set()` and passed to `onProblem`; the last good force keeps running.
 
 ## Recipes
 
