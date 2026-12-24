@@ -1,9 +1,10 @@
 # dotswarm
 
-Particle text and drawings for websites. One line puts them on your page, and one function decides how every dot moves. Use a ready-made one, or write your own.
+Particle text, logos, and images for websites. One line puts them on your page, and one function decides how every dot moves. Use a ready-made one, or write your own.
 
 ![The word dotswarm, made of dots. A mouse pointer stirs it, then the same dots turn into a ring, a code symbol, a double helix, a galaxy, and back into the word](https://raw.githubusercontent.com/BrogrammerSimpletons/dotswarm/main/docs/dotswarm.webp)
 
+- **[See every feature with its code](https://brogrammers.lol/en/dotswarm)**, and turn your own logo or photo into dots.
 - **[Try it in your browser](https://brogrammersimpletons.github.io/dotswarm/)** and change the function while it runs.
 - Built for **[brogrammers.lol](https://brogrammers.lol)**, the website of our team, brogrammers_. You can see it running in the [developer section](https://brogrammers.lol/en/lab#open-source).
 
@@ -122,7 +123,27 @@ dots.set({
 });
 ```
 
-`c.drawImage(image, …)` works as well, once the image has loaded. Images from another domain need CORS.
+### Turn an image into particles
+
+`drawImage` works as well, once the image has loaded. Every dot takes the colour of the spot where it sits:
+
+```js
+const picture = new Image();
+picture.src = "/logo.png";
+await picture.decode();
+
+dots.set({
+  count: 20_000,
+  shape: (c, width, height) => {
+    const scale = Math.min(width / picture.width, height / picture.height);
+    const w = picture.width * scale;
+    const h = picture.height * scale;
+    c.drawImage(picture, (width - w) / 2, (height - h) / 2, w, h);
+  },
+});
+```
+
+See-through parts stay empty, so a logo without a background keeps its outline. Images from another domain need CORS.
 
 ### Your own places
 

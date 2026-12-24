@@ -32,7 +32,7 @@ jobs:
           mkdir site
           cp -r demo dist site/
           rm site/demo/serve.mjs
-          echo '<!doctype html><meta charset="utf-8"><title>dotswarm</title><link rel="canonical" href="demo/"><meta http-equiv="refresh" content="0; url=demo/"><a href="demo/">dotswarm demo</a>' > site/index.html
+          echo '<!doctype html><meta charset="utf-8"><title>dotswarm demo: particle text you can edit live</title><link rel="canonical" href="demo/"><meta http-equiv="refresh" content="0; url=demo/"><a href="demo/">dotswarm demo</a>' > site/index.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

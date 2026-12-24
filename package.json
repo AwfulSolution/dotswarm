@@ -1,7 +1,7 @@
 {
   "name": "dotswarm",
-  "version": "0.6.0",
-  "description": "Particle text and drawings for the web: up to millions of dots that form words, logos and shapes, morph between them, and react to the mouse. WebGL 2, no dependencies, React component included.",
+  "version": "0.6.1",
+  "description": "Particle text, logos and images for the web: up to millions of dots that form words and pictures, morph between them, and react to the mouse. WebGL 2, no dependencies, React component included.",
   "keywords": [
     "particles",
     "particle-text",
@@ -21,11 +21,18 @@
     "react",
     "react-component",
     "nextjs",
-    "typescript"
+    "typescript",
+    "text-particles",
+    "particle-animation",
+    "image-to-particles",
+    "particle-system",
+    "morphing",
+    "logo",
+    "interactive"
   ],
   "license": "MIT",
   "author": "AwfulSolution (https://github.com/AwfulSolution)",
-  "homepage": "https://github.com/BrogrammerSimpletons/dotswarm#readme",
+  "homepage": "https://brogrammers.lol/en/dotswarm",
   "bugs": "https://github.com/BrogrammerSimpletons/dotswarm/issues",
   "repository": {
     "type": "git",
