@@ -4,8 +4,8 @@
 
 Use it for: text made of particles, a logo or drawing made of particles, shapes that morph into each other, an animated hero heading, dots that react to the mouse, particle effects with up to millions of dots.
 
-Install: `npm install dotswarm`
-Without a bundler: `import { createDots } from "https://cdn.jsdelivr.net/npm/dotswarm@0.3/dist/index.js";`
+Install: `npm install dotswarm`, or with Bun `bun add dotswarm`
+Without a bundler: `import { createDots } from "https://cdn.jsdelivr.net/npm/dotswarm@0.5/dist/index.js";`
 Import: `import { createDots, forces } from "dotswarm";` (these two are the only runtime exports)
 React: `import { Dots } from "dotswarm/react";` (see Recipes)
 

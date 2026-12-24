@@ -22,11 +22,17 @@ When you want something of your own, write the function. It runs on the graphics
 npm install dotswarm
 ```
 
+With Bun:
+
+```sh
+bun add dotswarm
+```
+
 Or without installing anything, in a plain HTML page:
 
 ```html
 <script type="module">
-  import { createDots } from "https://cdn.jsdelivr.net/npm/dotswarm@0.3/dist/index.js";
+  import { createDots } from "https://cdn.jsdelivr.net/npm/dotswarm@0.5/dist/index.js";
   createDots(document.getElementById("hello"), { shape: "hello" });
 </script>
 ```
